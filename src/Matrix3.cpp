@@ -342,3 +342,81 @@ bool Matrix3::isOrthogonal() const {
 
     return true;
 }
+
+
+// 造一个第一列第一个数特别小的矩阵：eps 越小，不选主元的消元越容易出错。
+Matrix3 Matrix3::smallPivotMatrix(double eps) {
+    Matrix3 a;
+    a.m[0][0] = eps;  a.m[0][1] = 1.0;  a.m[0][2] = 1.0;
+    a.m[1][0] = 1.0;  a.m[1][1] = 1.0;  a.m[1][2] = 1.0;
+    a.m[2][0] = 1.0;  a.m[2][1] = 1.0;  a.m[2][2] = 2.0;
+    return a;
+}
+
+// 不选主元的高斯消元：直接拿对角线上那个数当除数，不换行。
+Vector3 Matrix3::gaussNoPivot(const Matrix3& a, const Vector3& b) {
+    double M[3][4];
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) M[i][j] = a.m[i][j];
+    }
+    M[0][3] = b.x;  M[1][3] = b.y;  M[2][3] = b.z;
+
+    // 逐列消元：第 k 步用第 k 行把下面各行的第 k 列消成 0。
+    for (int k = 0; k < 3; ++k) {
+        double pivot = M[k][k];
+        for (int i = k + 1; i < 3; ++i) {
+            double factor = M[i][k] / pivot;
+            M[i][k] = 0.0;
+            for (int j = k + 1; j < 3; ++j)
+                M[i][j] = M[i][j] - factor * M[k][j];
+            M[i][3] = M[i][3] - factor * M[k][3];
+        }
+    }
+
+    // 回代：从最后一行往上，逐个解出 x2、x1、x0。
+    double x[3] = { 0.0, 0.0, 0.0 };
+    for (int i = 2; i >= 0; --i) {
+        double s = M[i][3];
+        for (int j = i + 1; j < 3; ++j) s = s - M[i][j] * x[j];
+        x[i] = s / M[i][i];
+    }
+    return Vector3(x[0], x[1], x[2]);
+}
+
+// 部分选主元的高斯消元：每步先在当前列往下找绝对值最大的那行换上来。
+Vector3 Matrix3::gaussPartialPivot(const Matrix3& a, const Vector3& b) {
+    double M[3][4];
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) M[i][j] = a.m[i][j];
+    }
+    M[0][3] = b.x;  M[1][3] = b.y;  M[2][3] = b.z;
+
+    // 逐列消元：消之前先挑主元行，整行交换（右端那一列跟着换）。
+    for (int k = 0; k < 3; ++k) {
+        int best = k;
+        for (int i = k + 1; i < 3; ++i)
+            if (std::fabs(M[i][k]) > std::fabs(M[best][k])) best = i;
+        if (best != k) {
+            for (int j = 0; j < 4; ++j) {
+                double t = M[k][j];  M[k][j] = M[best][j];  M[best][j] = t;
+            }
+        }
+        double pivot = M[k][k];
+        for (int i = k + 1; i < 3; ++i) {
+            double factor = M[i][k] / pivot;
+            M[i][k] = 0.0;
+            for (int j = k + 1; j < 3; ++j)
+                M[i][j] = M[i][j] - factor * M[k][j];
+            M[i][3] = M[i][3] - factor * M[k][3];
+        }
+    }
+
+    // 回代：和上面那个写法逐行相同。
+    double x[3] = { 0.0, 0.0, 0.0 };
+    for (int i = 2; i >= 0; --i) {
+        double s = M[i][3];
+        for (int j = i + 1; j < 3; ++j) s = s - M[i][j] * x[j];
+        x[i] = s / M[i][i];
+    }
+    return Vector3(x[0], x[1], x[2]);
+}

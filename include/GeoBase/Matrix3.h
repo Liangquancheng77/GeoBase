@@ -66,6 +66,15 @@ public:
     // 用项目里现成的求逆解方程组 A*x=b：解就是 A 的逆乘右端。
     static Vector3 solveByInverse(const Matrix3& a, const Vector3& b);
 
+    // 造一个第一列第一个数特别小的矩阵：eps 越小，不选主元的消元越容易出错。
+    static Matrix3 smallPivotMatrix(double eps);
+
+    // 不选主元的高斯消元：直接拿对角线上那个数当除数，不换行。
+    static Vector3 gaussNoPivot(const Matrix3& a, const Vector3& b);
+
+    // 部分选主元的高斯消元：每步先在当前列往下找绝对值最大的那行换上来。
+    static Vector3 gaussPartialPivot(const Matrix3& a, const Vector3& b);
+
 };
 
 //欧拉角

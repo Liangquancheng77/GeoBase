@@ -1,7 +1,3 @@
-// [D01] GeoBase 数值回归网
-// 断言的是「正确行为」：改造前大面积红，改造后必须全绿。
-// 参考解一律走独立数学路径（恒等变换 / 中心差分），不用另一份实现自证。
-// 这两行必须放在最最最上面！
 #define _CRT_SECURE_NO_WARNINGS 
 #pragma execution_character_set("utf-8")
 #include <gtest/gtest.h>
@@ -686,215 +682,215 @@
 
 
 // ===== Day06 新增：尺子 
-namespace d6 {
-
-    // 造今天用的三次曲线：控制点让 B(t) = (3t, t^3, 0)，导数能手算出来。
-    BezierCurve testCurve() {
-        std::vector<Point3> cp;
-        cp.push_back(Point3(0.0, 0.0, 0.0));
-        cp.push_back(Point3(1.0, 0.0, 0.0));
-        cp.push_back(Point3(2.0, 0.0, 0.0));
-        cp.push_back(Point3(3.0, 1.0, 0.0));
-        return BezierCurve(cp);
-    }
-
-    // 独立数学路径：B(t)=(3t,t^3,0) 的解析导数 B'(t)=(3,3t^2,0)，不碰任何差分代码。
-    Vector3 exactTangent(double t) {
-        return Vector3(3.0, 3.0 * t * t, 0.0);
-    }
-
-    // 量两个向量差了多少：差向量的长度。
-    double diffNorm(const Vector3& a, const Vector3& b) {
-        return (a - b).length();
-    }
-
-} // namespace d6// 先校准尺子：项目现成的解析导数 derivative(t) 必须和手算的 (3,3t^2,0) 对上。
-TEST(Day06Step, CalibrateRuler) {
-    BezierCurve c = d6::testCurve();
-    double ts[] = { 0.0, 0.25, 0.5, 0.75, 1.0 };
-    std::cout << std::scientific << std::setprecision(3);
-    std::cout << "t        derivative_vs_hand" << std::endl;
-    for (int i = 0; i < 5; ++i) {
-        double t = ts[i];
-        double e = d6::diffNorm(c.derivative(t), d6::exactTangent(t));
-        std::cout << t << "   " << e << std::endl;
-        EXPECT_NEAR(e, 0.0, 1e-12);
-    }
-}
-
-// 扫 17 档步长，把前向和中心差分的误差并排打出来，看那条先降后升的 U 形曲线。
-TEST(Day06Step, SweepStepSizeShowsUShape) {
-    BezierCurve c = d6::testCurve();
-    double t = 0.5;
-    Vector3 ex = d6::exactTangent(t);
-    double fwd[17], cen[17];
-    std::cout << std::scientific << std::setprecision(3);
-    std::cout << "h          fwdErr       cenErr" << std::endl;
-    for (int k = 1; k <= 17; ++k) {
-        double h = std::pow(10.0, -k);
-        fwd[k - 1] = d6::diffNorm(BezierCurve::tangentForward(c, t, h), ex);
-        cen[k - 1] = d6::diffNorm(BezierCurve::tangentCentral(c, t, h), ex);
-        std::cout << h << "   " << fwd[k - 1] << "   " << cen[k - 1] << std::endl;
-    }
-    // 中间某档比两端都准，说明误差先降后升，步长不是越小越好。
-    EXPECT_LT(fwd[7], fwd[0]);
-    EXPECT_LT(fwd[7], fwd[15]);
-    EXPECT_LT(cen[4], cen[0]);
-    EXPECT_LT(cen[4], cen[15]);
-    // 中心差分能达到的最低误差，比前向低两个数量级以上。
-    EXPECT_LT(cen[4], fwd[7] * 1e-2);
-}
-
-
-// 细扫每档 1/2/3/5/7 倍，找两条曲线各自误差最小的步长，和 sqrt(eps)、eps^(1/3) 对照。
-TEST(Day06Step, BestStepMatchesSqrtAndCbrtEps) {
-    BezierCurve c = d6::testCurve();
-    double t = 0.5;
-    Vector3 ex = d6::exactTangent(t);
-    double eps = std::numeric_limits<double>::epsilon();
-    double mult[] = { 1.0, 2.0, 3.0, 5.0, 7.0 };
-    double bestFwdE = 1e300, bestFwdH = 0.0;
-    double bestCenE = 1e300, bestCenH = 0.0;
-    for (int k = 1; k <= 12; ++k) {
-        for (int m = 0; m < 5; ++m) {
-            double h = mult[m] * std::pow(10.0, -k);
-            double ef = d6::diffNorm(BezierCurve::tangentForward(c, t, h), ex);
-            double ec = d6::diffNorm(BezierCurve::tangentCentral(c, t, h), ex);
-            if (ef < bestFwdE) { bestFwdE = ef; bestFwdH = h; }
-            if (ec < bestCenE) { bestCenE = ec; bestCenH = h; }
-        }
-    }
-    std::cout << std::scientific << std::setprecision(3);
-    std::cout << "eps=" << eps << "  sqrt(eps)=" << std::sqrt(eps)
-        << "  eps^(1/3)=" << std::pow(eps, 1.0 / 3.0) << std::endl;
-    std::cout << "bestFwdH=" << bestFwdH << "  bestFwdE=" << bestFwdE << std::endl;
-    std::cout << "bestCenH=" << bestCenH << "  bestCenE=" << bestCenE << std::endl;
-    // 前向谷底落在 sqrt(eps) 量级，中心谷底落在 eps^(1/3) 量级。
-    EXPECT_GT(bestFwdH, 1e-9);
-    EXPECT_LT(bestFwdH, 1e-7);
-    EXPECT_GT(bestCenH, 1e-7);
-    EXPECT_LT(bestCenH, 1e-4);
-    // 中心差分的最低误差比前向低两个数量级以上。
-    EXPECT_LT(bestCenE, bestFwdE * 1e-2);
-    // 类里那个建议步长函数，和这里用的两个锚点是同一个值。
-    EXPECT_NEAR(BezierCurve::suggestedStep(false), std::sqrt(eps), 1e-16);
-    EXPECT_NEAR(BezierCurve::suggestedStep(true), std::pow(eps, 1.0 / 3.0), 1e-12);
-}
-
-// 步长还没小到被舍入污染时，验证截断误差的阶：h 每小 10 倍，前向误差约小 10 倍、中心约小 100 倍。
-TEST(Day06Step, TruncationErrorOrder) {
-    BezierCurve c = d6::testCurve();
-    double t = 0.5;
-    Vector3 ex = d6::exactTangent(t);
-    std::cout << std::scientific << std::setprecision(3);
-    std::cout << "h          fwdErr      fwdRatio    cenErr      cenRatio" << std::endl;
-    double prevF = 0.0, prevC = 0.0;
-    for (int k = 1; k <= 6; ++k) {
-        double h = std::pow(10.0, -k);
-        double ef = d6::diffNorm(BezierCurve::tangentForward(c, t, h), ex);
-        double ec = d6::diffNorm(BezierCurve::tangentCentral(c, t, h), ex);
-        double rf = (k > 1) ? prevF / ef : 0.0;
-        double rc = (k > 1) ? prevC / ec : 0.0;
-        std::cout << h << "   " << ef << "   " << rf << "   "
-            << ec << "   " << rc << std::endl;
-        // 只在 h 还够大的三档断言；再小中心就被舍入污染了。
-        if (k >= 3 && k <= 5) {
-            EXPECT_NEAR(rf, 10.0, 1.0);
-            EXPECT_NEAR(rc, 100.0, 10.0);
-        }
-        prevF = ef;
-        prevC = ec;
-    }
-}
-
-// 几何落点：CAD 里用的是单位切向，看归一化后的方向误差是不是也先降后升。
-TEST(Day06Geometry, TangentDirectionAlsoHasUShape) {
-    BezierCurve c = d6::testCurve();
-    double t = 0.5;
-    Vector3 ex = d6::exactTangent(t).normalized();
-    std::cout << std::scientific << std::setprecision(3);
-    std::cout << "h          fwdDirErr    cenDirErr" << std::endl;
-    for (int k = 1; k <= 14; ++k) {
-        double h = std::pow(10.0, -k);
-        Vector3 f = BezierCurve::tangentForward(c, t, h).normalized();
-        Vector3 g = BezierCurve::tangentCentral(c, t, h).normalized();
-        // 归一化后只看方向，长度那部分误差会被抹掉。
-        double ef = d6::diffNorm(f, ex);
-        double ec = d6::diffNorm(g, ex);
-        std::cout << h << "   " << ef << "   " << ec << std::endl;
-    }
-    // 步长适中时方向几乎不偏；步长小到 1e-15 时方向明显偏。
-    EXPECT_LT(d6::diffNorm(BezierCurve::tangentCentral(c, t, 1e-6).normalized(), ex), 1e-8);
-    EXPECT_GT(d6::diffNorm(BezierCurve::tangentCentral(c, t, 1e-15).normalized(), ex), 1e-4);
-}
-
-
-// ===== Day07
-namespace d7 {
-
-    // 相对误差：算出来的和该有的差了多少，再除以该有的。六天共用这一把量法。
-    double relErr(double got, double exact) {
-        return std::fabs(got - exact) / std::fabs(exact);
-    }
-
-} // namespace d7// 一次调用六个类，把六天各自的代表数字并排打出来；六组断言全过，说明第一周的代码到今天还都准。
-TEST(Day07Recap, SixDaysOneCommand) {
-    std::cout << std::scientific << std::setprecision(3);
-    std::cout << "day   what                    got         expected" << std::endl;
-
-    // 第一天：底 1、高 1e-8 的扁三角形，海伦崩成 0、叉积法仍准。
-    double h = 1e-8;
-    Triangle3 tri(Point3(0.0, 0.0, 0.0), Point3(1.0, 0.0, 0.0), Point3(0.5, h, 0.0));
-    double areaExact = 0.5 * h;
-    double heronRel = d7::relErr(tri.getAreaByHeron(), areaExact);
-    double crossRel = d7::relErr(tri.getArea(), areaExact);
-    std::cout << "D1    heronRelErr             " << heronRel << "     >0.9" << std::endl;
-    EXPECT_GT(heronRel, 0.9);
-    EXPECT_LT(crossRel, 1e-9);
-
-    // 第二天：离基准点很远、又几乎贴着平面的点，距离被放大约 1e9 倍。
-    Plane plane(Vector3(0.0, 0.0, 1.0), Point3(0.0, 0.0, 0.0));
-    double amp = plane.distanceAmplification(Point3(1e6, 0.0, 1e-3));
-    std::cout << "D2    amplification           " << amp << "     1e9" << std::endl;
-    EXPECT_NEAR(amp, 1e9, 1e3);
-
-    // 第三天：大数吞掉小数，补偿累加把被吞掉的 100 捞回来。
-    std::vector<double> parts;
-    parts.push_back(1e16);
-    for (int i = 0; i < 100000; ++i) parts.push_back(0.001);
-    parts.push_back(-1e16);
-    double sumPlain = Triangle3::sumPlain(parts);
-    double sumComp = Triangle3::sumCompensated(parts);
-    std::cout << "D3    compensatedSum          " << sumComp << "     100" << std::endl;
-    EXPECT_NEAR(sumPlain, 0.0, 1e-12);
-    EXPECT_NEAR(sumComp, 100.0, 1e-9);
-
-    // 第四天：eps=1e-4 的病态矩阵，条件数和手算解析式对得上。// 特意取 1e-4 而不是 1e-8：那样行列式会抵消成 0，求逆会除零（第四天第 9 步）。
-    double eps = 1e-4;
-    Matrix3 A = Matrix3::nearlySingular(eps);
-    double cond = Matrix3::conditionNumberByRowSum(A);
-    double condExact = (3.0 + eps) * (4.0 + eps) / eps;
-    std::cout << "D4    conditionNumber         " << cond << "     " << condExact << std::endl;
-    EXPECT_NEAR(cond, condExact, 1.0);
-
-    // 第五天：1-cos(1e-8) 直接减算成 0，半角改写给出 5e-17。
-    double x = 1e-8;
-    double omcPlain = Ray::oneMinusCosPlain(x);
-    double omcStable = Ray::oneMinusCosStable(x);
-    double omcExact = 0.5 * x * x;
-    std::cout << "D5    oneMinusCosStable       " << omcStable << "     " << omcExact << std::endl;
-    EXPECT_GT(d7::relErr(omcPlain, omcExact), 0.9);
-    EXPECT_NEAR(omcStable / omcExact, 1.0, 1e-8);
-
-    // 第六天：两个建议步长就是 sqrt(eps) 和 eps 的三次方根。
-    double mach = std::numeric_limits<double>::epsilon();
-    double stepFwd = BezierCurve::suggestedStep(false);
-    double stepCen = BezierCurve::suggestedStep(true);
-    std::cout << "D6    suggestedStepCen        " << stepCen << "     "
-        << std::pow(mach, 1.0 / 3.0) << std::endl;
-    EXPECT_NEAR(stepFwd, std::sqrt(mach), 1e-16);
-    EXPECT_NEAR(stepCen, std::pow(mach, 1.0 / 3.0), 1e-12);
-}
+//namespace d6 {
+//
+//    // 造今天用的三次曲线：控制点让 B(t) = (3t, t^3, 0)，导数能手算出来。
+//    BezierCurve testCurve() {
+//        std::vector<Point3> cp;
+//        cp.push_back(Point3(0.0, 0.0, 0.0));
+//        cp.push_back(Point3(1.0, 0.0, 0.0));
+//        cp.push_back(Point3(2.0, 0.0, 0.0));
+//        cp.push_back(Point3(3.0, 1.0, 0.0));
+//        return BezierCurve(cp);
+//    }
+//
+//    // 独立数学路径：B(t)=(3t,t^3,0) 的解析导数 B'(t)=(3,3t^2,0)，不碰任何差分代码。
+//    Vector3 exactTangent(double t) {
+//        return Vector3(3.0, 3.0 * t * t, 0.0);
+//    }
+//
+//    // 量两个向量差了多少：差向量的长度。
+//    double diffNorm(const Vector3& a, const Vector3& b) {
+//        return (a - b).length();
+//    }
+//
+//} // namespace d6// 先校准尺子：项目现成的解析导数 derivative(t) 必须和手算的 (3,3t^2,0) 对上。
+//TEST(Day06Step, CalibrateRuler) {
+//    BezierCurve c = d6::testCurve();
+//    double ts[] = { 0.0, 0.25, 0.5, 0.75, 1.0 };
+//    std::cout << std::scientific << std::setprecision(3);
+//    std::cout << "t        derivative_vs_hand" << std::endl;
+//    for (int i = 0; i < 5; ++i) {
+//        double t = ts[i];
+//        double e = d6::diffNorm(c.derivative(t), d6::exactTangent(t));
+//        std::cout << t << "   " << e << std::endl;
+//        EXPECT_NEAR(e, 0.0, 1e-12);
+//    }
+//}
+//
+//// 扫 17 档步长，把前向和中心差分的误差并排打出来，看那条先降后升的 U 形曲线。
+//TEST(Day06Step, SweepStepSizeShowsUShape) {
+//    BezierCurve c = d6::testCurve();
+//    double t = 0.5;
+//    Vector3 ex = d6::exactTangent(t);
+//    double fwd[17], cen[17];
+//    std::cout << std::scientific << std::setprecision(3);
+//    std::cout << "h          fwdErr       cenErr" << std::endl;
+//    for (int k = 1; k <= 17; ++k) {
+//        double h = std::pow(10.0, -k);
+//        fwd[k - 1] = d6::diffNorm(BezierCurve::tangentForward(c, t, h), ex);
+//        cen[k - 1] = d6::diffNorm(BezierCurve::tangentCentral(c, t, h), ex);
+//        std::cout << h << "   " << fwd[k - 1] << "   " << cen[k - 1] << std::endl;
+//    }
+//    // 中间某档比两端都准，说明误差先降后升，步长不是越小越好。
+//    EXPECT_LT(fwd[7], fwd[0]);
+//    EXPECT_LT(fwd[7], fwd[15]);
+//    EXPECT_LT(cen[4], cen[0]);
+//    EXPECT_LT(cen[4], cen[15]);
+//    // 中心差分能达到的最低误差，比前向低两个数量级以上。
+//    EXPECT_LT(cen[4], fwd[7] * 1e-2);
+//}
+//
+//
+//// 细扫每档 1/2/3/5/7 倍，找两条曲线各自误差最小的步长，和 sqrt(eps)、eps^(1/3) 对照。
+//TEST(Day06Step, BestStepMatchesSqrtAndCbrtEps) {
+//    BezierCurve c = d6::testCurve();
+//    double t = 0.5;
+//    Vector3 ex = d6::exactTangent(t);
+//    double eps = std::numeric_limits<double>::epsilon();
+//    double mult[] = { 1.0, 2.0, 3.0, 5.0, 7.0 };
+//    double bestFwdE = 1e300, bestFwdH = 0.0;
+//    double bestCenE = 1e300, bestCenH = 0.0;
+//    for (int k = 1; k <= 12; ++k) {
+//        for (int m = 0; m < 5; ++m) {
+//            double h = mult[m] * std::pow(10.0, -k);
+//            double ef = d6::diffNorm(BezierCurve::tangentForward(c, t, h), ex);
+//            double ec = d6::diffNorm(BezierCurve::tangentCentral(c, t, h), ex);
+//            if (ef < bestFwdE) { bestFwdE = ef; bestFwdH = h; }
+//            if (ec < bestCenE) { bestCenE = ec; bestCenH = h; }
+//        }
+//    }
+//    std::cout << std::scientific << std::setprecision(3);
+//    std::cout << "eps=" << eps << "  sqrt(eps)=" << std::sqrt(eps)
+//        << "  eps^(1/3)=" << std::pow(eps, 1.0 / 3.0) << std::endl;
+//    std::cout << "bestFwdH=" << bestFwdH << "  bestFwdE=" << bestFwdE << std::endl;
+//    std::cout << "bestCenH=" << bestCenH << "  bestCenE=" << bestCenE << std::endl;
+//    // 前向谷底落在 sqrt(eps) 量级，中心谷底落在 eps^(1/3) 量级。
+//    EXPECT_GT(bestFwdH, 1e-9);
+//    EXPECT_LT(bestFwdH, 1e-7);
+//    EXPECT_GT(bestCenH, 1e-7);
+//    EXPECT_LT(bestCenH, 1e-4);
+//    // 中心差分的最低误差比前向低两个数量级以上。
+//    EXPECT_LT(bestCenE, bestFwdE * 1e-2);
+//    // 类里那个建议步长函数，和这里用的两个锚点是同一个值。
+//    EXPECT_NEAR(BezierCurve::suggestedStep(false), std::sqrt(eps), 1e-16);
+//    EXPECT_NEAR(BezierCurve::suggestedStep(true), std::pow(eps, 1.0 / 3.0), 1e-12);
+//}
+//
+//// 步长还没小到被舍入污染时，验证截断误差的阶：h 每小 10 倍，前向误差约小 10 倍、中心约小 100 倍。
+//TEST(Day06Step, TruncationErrorOrder) {
+//    BezierCurve c = d6::testCurve();
+//    double t = 0.5;
+//    Vector3 ex = d6::exactTangent(t);
+//    std::cout << std::scientific << std::setprecision(3);
+//    std::cout << "h          fwdErr      fwdRatio    cenErr      cenRatio" << std::endl;
+//    double prevF = 0.0, prevC = 0.0;
+//    for (int k = 1; k <= 6; ++k) {
+//        double h = std::pow(10.0, -k);
+//        double ef = d6::diffNorm(BezierCurve::tangentForward(c, t, h), ex);
+//        double ec = d6::diffNorm(BezierCurve::tangentCentral(c, t, h), ex);
+//        double rf = (k > 1) ? prevF / ef : 0.0;
+//        double rc = (k > 1) ? prevC / ec : 0.0;
+//        std::cout << h << "   " << ef << "   " << rf << "   "
+//            << ec << "   " << rc << std::endl;
+//        // 只在 h 还够大的三档断言；再小中心就被舍入污染了。
+//        if (k >= 3 && k <= 5) {
+//            EXPECT_NEAR(rf, 10.0, 1.0);
+//            EXPECT_NEAR(rc, 100.0, 10.0);
+//        }
+//        prevF = ef;
+//        prevC = ec;
+//    }
+//}
+//
+//// 几何落点：CAD 里用的是单位切向，看归一化后的方向误差是不是也先降后升。
+//TEST(Day06Geometry, TangentDirectionAlsoHasUShape) {
+//    BezierCurve c = d6::testCurve();
+//    double t = 0.5;
+//    Vector3 ex = d6::exactTangent(t).normalized();
+//    std::cout << std::scientific << std::setprecision(3);
+//    std::cout << "h          fwdDirErr    cenDirErr" << std::endl;
+//    for (int k = 1; k <= 14; ++k) {
+//        double h = std::pow(10.0, -k);
+//        Vector3 f = BezierCurve::tangentForward(c, t, h).normalized();
+//        Vector3 g = BezierCurve::tangentCentral(c, t, h).normalized();
+//        // 归一化后只看方向，长度那部分误差会被抹掉。
+//        double ef = d6::diffNorm(f, ex);
+//        double ec = d6::diffNorm(g, ex);
+//        std::cout << h << "   " << ef << "   " << ec << std::endl;
+//    }
+//    // 步长适中时方向几乎不偏；步长小到 1e-15 时方向明显偏。
+//    EXPECT_LT(d6::diffNorm(BezierCurve::tangentCentral(c, t, 1e-6).normalized(), ex), 1e-8);
+//    EXPECT_GT(d6::diffNorm(BezierCurve::tangentCentral(c, t, 1e-15).normalized(), ex), 1e-4);
+//}
+//
+//
+//// ===== Day07
+//namespace d7 {
+//
+//    // 相对误差：算出来的和该有的差了多少，再除以该有的。六天共用这一把量法。
+//    double relErr(double got, double exact) {
+//        return std::fabs(got - exact) / std::fabs(exact);
+//    }
+//
+//} // namespace d7// 一次调用六个类，把六天各自的代表数字并排打出来；六组断言全过，说明第一周的代码到今天还都准。
+//TEST(Day07Recap, SixDaysOneCommand) {
+//    std::cout << std::scientific << std::setprecision(3);
+//    std::cout << "day   what                    got         expected" << std::endl;
+//
+//    // 第一天：底 1、高 1e-8 的扁三角形，海伦崩成 0、叉积法仍准。
+//    double h = 1e-8;
+//    Triangle3 tri(Point3(0.0, 0.0, 0.0), Point3(1.0, 0.0, 0.0), Point3(0.5, h, 0.0));
+//    double areaExact = 0.5 * h;
+//    double heronRel = d7::relErr(tri.getAreaByHeron(), areaExact);
+//    double crossRel = d7::relErr(tri.getArea(), areaExact);
+//    std::cout << "D1    heronRelErr             " << heronRel << "     >0.9" << std::endl;
+//    EXPECT_GT(heronRel, 0.9);
+//    EXPECT_LT(crossRel, 1e-9);
+//
+//    // 第二天：离基准点很远、又几乎贴着平面的点，距离被放大约 1e9 倍。
+//    Plane plane(Vector3(0.0, 0.0, 1.0), Point3(0.0, 0.0, 0.0));
+//    double amp = plane.distanceAmplification(Point3(1e6, 0.0, 1e-3));
+//    std::cout << "D2    amplification           " << amp << "     1e9" << std::endl;
+//    EXPECT_NEAR(amp, 1e9, 1e3);
+//
+//    // 第三天：大数吞掉小数，补偿累加把被吞掉的 100 捞回来。
+//    std::vector<double> parts;
+//    parts.push_back(1e16);
+//    for (int i = 0; i < 100000; ++i) parts.push_back(0.001);
+//    parts.push_back(-1e16);
+//    double sumPlain = Triangle3::sumPlain(parts);
+//    double sumComp = Triangle3::sumCompensated(parts);
+//    std::cout << "D3    compensatedSum          " << sumComp << "     100" << std::endl;
+//    EXPECT_NEAR(sumPlain, 0.0, 1e-12);
+//    EXPECT_NEAR(sumComp, 100.0, 1e-9);
+//
+//    // 第四天：eps=1e-4 的病态矩阵，条件数和手算解析式对得上。// 特意取 1e-4 而不是 1e-8：那样行列式会抵消成 0，求逆会除零（第四天第 9 步）。
+//    double eps = 1e-4;
+//    Matrix3 A = Matrix3::nearlySingular(eps);
+//    double cond = Matrix3::conditionNumberByRowSum(A);
+//    double condExact = (3.0 + eps) * (4.0 + eps) / eps;
+//    std::cout << "D4    conditionNumber         " << cond << "     " << condExact << std::endl;
+//    EXPECT_NEAR(cond, condExact, 1.0);
+//
+//    // 第五天：1-cos(1e-8) 直接减算成 0，半角改写给出 5e-17。
+//    double x = 1e-8;
+//    double omcPlain = Ray::oneMinusCosPlain(x);
+//    double omcStable = Ray::oneMinusCosStable(x);
+//    double omcExact = 0.5 * x * x;
+//    std::cout << "D5    oneMinusCosStable       " << omcStable << "     " << omcExact << std::endl;
+//    EXPECT_GT(d7::relErr(omcPlain, omcExact), 0.9);
+//    EXPECT_NEAR(omcStable / omcExact, 1.0, 1e-8);
+//
+//    // 第六天：两个建议步长就是 sqrt(eps) 和 eps 的三次方根。
+//    double mach = std::numeric_limits<double>::epsilon();
+//    double stepFwd = BezierCurve::suggestedStep(false);
+//    double stepCen = BezierCurve::suggestedStep(true);
+//    std::cout << "D6    suggestedStepCen        " << stepCen << "     "
+//        << std::pow(mach, 1.0 / 3.0) << std::endl;
+//    EXPECT_NEAR(stepFwd, std::sqrt(mach), 1e-16);
+//    EXPECT_NEAR(stepCen, std::pow(mach, 1.0 / 3.0), 1e-12);
+//}
 
 //TEST(Day04Condition, RowSumNormMatchesExactFormula2) {
 //    double a = 0.1;

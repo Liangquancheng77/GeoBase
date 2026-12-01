@@ -195,7 +195,10 @@
     <ClCompile Include="tests\OCCTMathTest.cpp">
       <Filter>Tests</Filter>
     </ClCompile>
-    <ClCompile Include="tests\NumericRegression.cpp">
+    <ClCompile Include="tests\NumericRegressionW1.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\NumericRegressionW2.cpp">
       <Filter>Tests</Filter>
     </ClCompile>
   </ItemGroup>
