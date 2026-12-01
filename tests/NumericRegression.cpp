@@ -781,6 +781,7 @@ TEST(Day06Step, BestStepMatchesSqrtAndCbrtEps) {
     EXPECT_NEAR(BezierCurve::suggestedStep(true), std::pow(eps, 1.0 / 3.0), 1e-12);
 }
 
+// 步长还没小到被舍入污染时，验证截断误差的阶：h 每小 10 倍，前向误差约小 10 倍、中心约小 100 倍。
 TEST(Day06Step, TruncationErrorOrder) {
     BezierCurve c = d6::testCurve();
     double t = 0.5;
@@ -825,6 +826,74 @@ TEST(Day06Geometry, TangentDirectionAlsoHasUShape) {
     // 步长适中时方向几乎不偏；步长小到 1e-15 时方向明显偏。
     EXPECT_LT(d6::diffNorm(BezierCurve::tangentCentral(c, t, 1e-6).normalized(), ex), 1e-8);
     EXPECT_GT(d6::diffNorm(BezierCurve::tangentCentral(c, t, 1e-15).normalized(), ex), 1e-4);
+}
+
+
+// ===== Day07
+namespace d7 {
+
+    // 相对误差：算出来的和该有的差了多少，再除以该有的。六天共用这一把量法。
+    double relErr(double got, double exact) {
+        return std::fabs(got - exact) / std::fabs(exact);
+    }
+
+} // namespace d7// 一次调用六个类，把六天各自的代表数字并排打出来；六组断言全过，说明第一周的代码到今天还都准。
+TEST(Day07Recap, SixDaysOneCommand) {
+    std::cout << std::scientific << std::setprecision(3);
+    std::cout << "day   what                    got         expected" << std::endl;
+
+    // 第一天：底 1、高 1e-8 的扁三角形，海伦崩成 0、叉积法仍准。
+    double h = 1e-8;
+    Triangle3 tri(Point3(0.0, 0.0, 0.0), Point3(1.0, 0.0, 0.0), Point3(0.5, h, 0.0));
+    double areaExact = 0.5 * h;
+    double heronRel = d7::relErr(tri.getAreaByHeron(), areaExact);
+    double crossRel = d7::relErr(tri.getArea(), areaExact);
+    std::cout << "D1    heronRelErr             " << heronRel << "     >0.9" << std::endl;
+    EXPECT_GT(heronRel, 0.9);
+    EXPECT_LT(crossRel, 1e-9);
+
+    // 第二天：离基准点很远、又几乎贴着平面的点，距离被放大约 1e9 倍。
+    Plane plane(Vector3(0.0, 0.0, 1.0), Point3(0.0, 0.0, 0.0));
+    double amp = plane.distanceAmplification(Point3(1e6, 0.0, 1e-3));
+    std::cout << "D2    amplification           " << amp << "     1e9" << std::endl;
+    EXPECT_NEAR(amp, 1e9, 1e3);
+
+    // 第三天：大数吞掉小数，补偿累加把被吞掉的 100 捞回来。
+    std::vector<double> parts;
+    parts.push_back(1e16);
+    for (int i = 0; i < 100000; ++i) parts.push_back(0.001);
+    parts.push_back(-1e16);
+    double sumPlain = Triangle3::sumPlain(parts);
+    double sumComp = Triangle3::sumCompensated(parts);
+    std::cout << "D3    compensatedSum          " << sumComp << "     100" << std::endl;
+    EXPECT_NEAR(sumPlain, 0.0, 1e-12);
+    EXPECT_NEAR(sumComp, 100.0, 1e-9);
+
+    // 第四天：eps=1e-4 的病态矩阵，条件数和手算解析式对得上。// 特意取 1e-4 而不是 1e-8：那样行列式会抵消成 0，求逆会除零（第四天第 9 步）。
+    double eps = 1e-4;
+    Matrix3 A = Matrix3::nearlySingular(eps);
+    double cond = Matrix3::conditionNumberByRowSum(A);
+    double condExact = (3.0 + eps) * (4.0 + eps) / eps;
+    std::cout << "D4    conditionNumber         " << cond << "     " << condExact << std::endl;
+    EXPECT_NEAR(cond, condExact, 1.0);
+
+    // 第五天：1-cos(1e-8) 直接减算成 0，半角改写给出 5e-17。
+    double x = 1e-8;
+    double omcPlain = Ray::oneMinusCosPlain(x);
+    double omcStable = Ray::oneMinusCosStable(x);
+    double omcExact = 0.5 * x * x;
+    std::cout << "D5    oneMinusCosStable       " << omcStable << "     " << omcExact << std::endl;
+    EXPECT_GT(d7::relErr(omcPlain, omcExact), 0.9);
+    EXPECT_NEAR(omcStable / omcExact, 1.0, 1e-8);
+
+    // 第六天：两个建议步长就是 sqrt(eps) 和 eps 的三次方根。
+    double mach = std::numeric_limits<double>::epsilon();
+    double stepFwd = BezierCurve::suggestedStep(false);
+    double stepCen = BezierCurve::suggestedStep(true);
+    std::cout << "D6    suggestedStepCen        " << stepCen << "     "
+        << std::pow(mach, 1.0 / 3.0) << std::endl;
+    EXPECT_NEAR(stepFwd, std::sqrt(mach), 1e-16);
+    EXPECT_NEAR(stepCen, std::pow(mach, 1.0 / 3.0), 1e-12);
 }
 
 //TEST(Day04Condition, RowSumNormMatchesExactFormula2) {
