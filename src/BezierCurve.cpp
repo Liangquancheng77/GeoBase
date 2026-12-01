@@ -1,5 +1,5 @@
 #include "../include/GeoBase/BezierCurve.h"
-
+#include <limits>
 
 // de Casteljau算法求曲线上参数t处的点
 Point3 BezierCurve::evaluate(double t) const {
@@ -120,4 +120,27 @@ Vector3 BezierCurve::derivative(double t) const {
 	}
 	return BezierCurve(dp).evaluate(t);
 
+}
+
+
+// 新增：用差分估切线
+
+// 前向差分：只取 t 和 t+h 两个点，相减后除以步长。
+Vector3 BezierCurve::tangentForward(const BezierCurve& curve, double t, double h) {
+	Point3 atT = curve.evaluate(t);
+	Point3 atTph = curve.evaluate(t + h);
+	return (atTph - atT) / h;
+}
+
+// 中心差分：取 t-h 和 t+h 两个点，相减后除以 2h。
+Vector3 BezierCurve::tangentCentral(const BezierCurve& curve, double t, double h) {
+	Point3 atTmh = curve.evaluate(t - h);
+	Point3 atTph = curve.evaluate(t + h);
+	return (atTph - atTmh) / (2.0 * h);
+}
+
+// 按机器精度给建议步长：前向 h*=sqrt(eps)，中心 h*=eps^(1/3)。
+double BezierCurve::suggestedStep(bool central) {
+	double eps = std::numeric_limits<double>::epsilon();
+	return central ? std::pow(eps, 1.0 / 3.0) : std::sqrt(eps);
 }

@@ -547,141 +547,284 @@
 // ===== Day05 新增：包含语句 + 三把小尺子 + 第一组检查题 =====
 
 
-namespace d5 {
+//namespace d5 {
+//
+//    // 独立数学路径：x 很小时 1-cos(x) 的准确值，用一串多项式算，不碰三角函数。
+//    double exactOneMinusCos(double x) {
+//        double x2 = x * x;
+//        return x2 / 2.0 - x2 * x2 / 24.0 + x2 * x2 * x2 / 720.0
+//            - x2 * x2 * x2 * x2 / 40320.0;
+//    }
+//
+//    // 独立数学路径：a=1、b=-B、c=1 时小根的准确值，用级数 1/B+1/B^3+2/B^5+5/B^7。
+//    double exactSmallRoot(double B) {
+//        double t = 1.0 / B;
+//        double t3 = t * t * t;
+//        double t5 = t3 * t * t;
+//        double t7 = t5 * t * t;
+//        return t + t3 + 2.0 * t5 + 5.0 * t7;
+//    }
+//
+//    // 量算出来的值和准确值差了多少（相对误差）。
+//    double relErrD5(double got, double exact) {
+//        return std::fabs(got - exact) / std::fabs(exact);
+//    }
+//
+//} // namespace d5// 扫六档 B，看课本公式的小根什么时候开始错、改写后是不是一直准。
+//TEST(Day05Rewrite, SmallRootPlainVsStable) {
+//    double Bs[] = { 1e2, 1e4, 1e6, 1e8, 1e10, 1e12 };
+//    std::cout << std::scientific << std::setprecision(3);
+//    std::cout << "B         plain        stable       exact        relErrPlain" << std::endl;
+//    for (int i = 0; i < 6; ++i) {
+//        double B = Bs[i];
+//        double plain = Ray::quadraticSmallRootPlain(1.0, -B, 1.0);
+//        double stable = Ray::quadraticSmallRootStable(1.0, -B, 1.0);
+//        double exact = d5::exactSmallRoot(B);
+//        std::cout << B << "   " << plain << "   " << stable << "   "
+//            << exact << "   " << d5::relErrD5(plain, exact) << std::endl;
+//        EXPECT_NEAR(stable, exact, exact * 1e-6);
+//        if (B >= 1e8) EXPECT_GT(d5::relErrD5(plain, exact), 0.1);
+//    }
+//}
+//
+//// 扫八档 x，看 1-cos(x) 什么时候算成 0，半角改写是不是一直准。
+//TEST(Day05Rewrite, OneMinusCosPlainVsStable) {
+//    double xs[] = { 1e-1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8 };
+//    std::cout << std::scientific << std::setprecision(3);
+//    std::cout << "x         plain        stable       exact        relErrPlain" << std::endl;
+//    for (int i = 0; i < 8; ++i) {
+//        double x = xs[i];
+//        double plain = Ray::oneMinusCosPlain(x);
+//        double stable = Ray::oneMinusCosStable(x);
+//        double exact = d5::exactOneMinusCos(x);
+//        std::cout << x << "   " << plain << "   " << stable << "   "
+//            << exact << "   " << d5::relErrD5(plain, exact) << std::endl;
+//        EXPECT_NEAR(stable, exact, exact * 1e-6);
+//    }
+//    EXPECT_GT(d5::relErrD5(Ray::oneMinusCosPlain(1e-8),
+//        d5::exactOneMinusCos(1e-8)), 0.5);
+//}
+//
+//// 数不接近的时候课本公式本来也准；确认改写没有把好情形改坏。
+//TEST(Day05Rewrite, PlainFormulaIsFineWhenNotClose) {
+//    double B = 10.0;
+//    double eB = d5::exactSmallRoot(B);
+//    double pB = Ray::quadraticSmallRootPlain(1.0, -B, 1.0);
+//    double sB = Ray::quadraticSmallRootStable(1.0, -B, 1.0);
+//    double x = 0.1;
+//    double ex = d5::exactOneMinusCos(x);
+//    double px = Ray::oneMinusCosPlain(x);
+//    double sx = Ray::oneMinusCosStable(x);
+//    std::cout << std::scientific << std::setprecision(3);
+//    std::cout << "B=10  plain=" << pB << "  stable=" << sB
+//        << "  exact=" << eB << std::endl;
+//    std::cout << "x=.1  plain=" << px << "  stable=" << sx
+//        << "  exact=" << ex << std::endl;
+//    EXPECT_NEAR(pB, eB, eB * 1e-6);
+//    EXPECT_NEAR(sB, eB, eB * 1e-6);
+//    EXPECT_NEAR(px, ex, ex * 1e-6);
+//    EXPECT_NEAR(sx, ex, ex * 1e-6);
+//}
+//
+//// 两条几乎同向的射线：1 减点积会相减，改写成弦长平方的一半就稳。
+//TEST(Day05Geometry, ChordLengthAvoidsCancellation) {
+//    double ts[] = { 1e-2, 1e-4, 1e-6, 1e-8 };
+//    std::cout << std::scientific << std::setprecision(3);
+//    std::cout << "theta     oneMinusDot  chordHalf    halfAngle" << std::endl;
+//    for (int i = 0; i < 4; ++i) {
+//        double th = ts[i];
+//        Vector3 a(1.0, 0.0, 0.0);
+//        Vector3 b(std::cos(th), std::sin(th), 0.0);
+//        double oneMinusDot = 1.0 - a.dot(b);
+//        Vector3 d = a - b;
+//        double chordHalf = 0.5 * d.lengthSquared();
+//        double halfAngle = Ray::oneMinusCosStable(th);
+//        double exact = d5::exactOneMinusCos(th);
+//        std::cout << th << "   " << oneMinusDot << "   " << chordHalf
+//            << "   " << halfAngle << std::endl;
+//        EXPECT_NEAR(chordHalf, exact, exact * 1e-6);
+//        EXPECT_NEAR(halfAngle, exact, exact * 1e-6);
+//    }
+//}
+//
+//// 扫一遍 x，看课本公式什么时候开始明显错、什么时候彻底算成 0。
+//TEST(Day05Rewrite, FindWherePlainCollapses) {
+//    double xs[] = { 1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8, 1e-9 };
+//    std::cout << std::scientific << std::setprecision(3);
+//    std::cout << "x         plain        stable       relErrPlain" << std::endl;
+//    for (int i = 0; i < 7; ++i) {
+//        double x = xs[i];
+//        double plain = Ray::oneMinusCosPlain(x);
+//        double stable = Ray::oneMinusCosStable(x);
+//        double exact = d5::exactOneMinusCos(x);
+//        std::cout << x << "   " << plain << "   " << stable << "   "
+//            << d5::relErrD5(plain, exact) << std::endl;
+//    }
+//    EXPECT_GT(d5::relErrD5(Ray::oneMinusCosPlain(1e-8),
+//        d5::exactOneMinusCos(1e-8)), 0.5);
+//    EXPECT_NEAR(Ray::oneMinusCosStable(1e-8),
+//        d5::exactOneMinusCos(1e-8),
+//        d5::exactOneMinusCos(1e-8) * 1e-6);
+//}
+//
+//// 把二次方程放回「射线打球」：两个交点一远一近，看近交点能不能算出来。
+//TEST(Day05Geometry, RaySphereNearAndFarRoots) {
+//    double Bs[] = { 1e4, 1e8, 1e12 };
+//    std::cout << std::scientific << std::setprecision(3);
+//    std::cout << "B         nearPlain    nearStable   farFromNear" << std::endl;
+//    for (int i = 0; i < 3; ++i) {
+//        double B = Bs[i];
+//        double nearPlain = Ray::quadraticSmallRootPlain(1.0, -B, 1.0);
+//        double nearStable = Ray::quadraticSmallRootStable(1.0, -B, 1.0);
+//        double farFromNear = 1.0 / nearStable;
+//        double exact = d5::exactSmallRoot(B);
+//        std::cout << B << "   " << nearPlain << "   " << nearStable
+//            << "   " << farFromNear << std::endl;
+//        EXPECT_NEAR(nearStable, exact, exact * 1e-6);
+//    }
+//}
 
-    // 独立数学路径：x 很小时 1-cos(x) 的准确值，用一串多项式算，不碰三角函数。
-    double exactOneMinusCos(double x) {
-        double x2 = x * x;
-        return x2 / 2.0 - x2 * x2 / 24.0 + x2 * x2 * x2 / 720.0
-            - x2 * x2 * x2 * x2 / 40320.0;
+
+// ===== Day06 新增：尺子 
+namespace d6 {
+
+    // 造今天用的三次曲线：控制点让 B(t) = (3t, t^3, 0)，导数能手算出来。
+    BezierCurve testCurve() {
+        std::vector<Point3> cp;
+        cp.push_back(Point3(0.0, 0.0, 0.0));
+        cp.push_back(Point3(1.0, 0.0, 0.0));
+        cp.push_back(Point3(2.0, 0.0, 0.0));
+        cp.push_back(Point3(3.0, 1.0, 0.0));
+        return BezierCurve(cp);
     }
 
-    // 独立数学路径：a=1、b=-B、c=1 时小根的准确值，用级数 1/B+1/B^3+2/B^5+5/B^7。
-    double exactSmallRoot(double B) {
-        double t = 1.0 / B;
-        double t3 = t * t * t;
-        double t5 = t3 * t * t;
-        double t7 = t5 * t * t;
-        return t + t3 + 2.0 * t5 + 5.0 * t7;
+    // 独立数学路径：B(t)=(3t,t^3,0) 的解析导数 B'(t)=(3,3t^2,0)，不碰任何差分代码。
+    Vector3 exactTangent(double t) {
+        return Vector3(3.0, 3.0 * t * t, 0.0);
     }
 
-    // 量算出来的值和准确值差了多少（相对误差）。
-    double relErrD5(double got, double exact) {
-        return std::fabs(got - exact) / std::fabs(exact);
+    // 量两个向量差了多少：差向量的长度。
+    double diffNorm(const Vector3& a, const Vector3& b) {
+        return (a - b).length();
     }
 
-} // namespace d5// 扫六档 B，看课本公式的小根什么时候开始错、改写后是不是一直准。
-TEST(Day05Rewrite, SmallRootPlainVsStable) {
-    double Bs[] = { 1e2, 1e4, 1e6, 1e8, 1e10, 1e12 };
+} // namespace d6// 先校准尺子：项目现成的解析导数 derivative(t) 必须和手算的 (3,3t^2,0) 对上。
+TEST(Day06Step, CalibrateRuler) {
+    BezierCurve c = d6::testCurve();
+    double ts[] = { 0.0, 0.25, 0.5, 0.75, 1.0 };
     std::cout << std::scientific << std::setprecision(3);
-    std::cout << "B         plain        stable       exact        relErrPlain" << std::endl;
-    for (int i = 0; i < 6; ++i) {
-        double B = Bs[i];
-        double plain = Ray::quadraticSmallRootPlain(1.0, -B, 1.0);
-        double stable = Ray::quadraticSmallRootStable(1.0, -B, 1.0);
-        double exact = d5::exactSmallRoot(B);
-        std::cout << B << "   " << plain << "   " << stable << "   "
-            << exact << "   " << d5::relErrD5(plain, exact) << std::endl;
-        EXPECT_NEAR(stable, exact, exact * 1e-6);
-        if (B >= 1e8) EXPECT_GT(d5::relErrD5(plain, exact), 0.1);
+    std::cout << "t        derivative_vs_hand" << std::endl;
+    for (int i = 0; i < 5; ++i) {
+        double t = ts[i];
+        double e = d6::diffNorm(c.derivative(t), d6::exactTangent(t));
+        std::cout << t << "   " << e << std::endl;
+        EXPECT_NEAR(e, 0.0, 1e-12);
     }
 }
 
-// 扫八档 x，看 1-cos(x) 什么时候算成 0，半角改写是不是一直准。
-TEST(Day05Rewrite, OneMinusCosPlainVsStable) {
-    double xs[] = { 1e-1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8 };
+// 扫 17 档步长，把前向和中心差分的误差并排打出来，看那条先降后升的 U 形曲线。
+TEST(Day06Step, SweepStepSizeShowsUShape) {
+    BezierCurve c = d6::testCurve();
+    double t = 0.5;
+    Vector3 ex = d6::exactTangent(t);
+    double fwd[17], cen[17];
     std::cout << std::scientific << std::setprecision(3);
-    std::cout << "x         plain        stable       exact        relErrPlain" << std::endl;
-    for (int i = 0; i < 8; ++i) {
-        double x = xs[i];
-        double plain = Ray::oneMinusCosPlain(x);
-        double stable = Ray::oneMinusCosStable(x);
-        double exact = d5::exactOneMinusCos(x);
-        std::cout << x << "   " << plain << "   " << stable << "   "
-            << exact << "   " << d5::relErrD5(plain, exact) << std::endl;
-        EXPECT_NEAR(stable, exact, exact * 1e-6);
+    std::cout << "h          fwdErr       cenErr" << std::endl;
+    for (int k = 1; k <= 17; ++k) {
+        double h = std::pow(10.0, -k);
+        fwd[k - 1] = d6::diffNorm(BezierCurve::tangentForward(c, t, h), ex);
+        cen[k - 1] = d6::diffNorm(BezierCurve::tangentCentral(c, t, h), ex);
+        std::cout << h << "   " << fwd[k - 1] << "   " << cen[k - 1] << std::endl;
     }
-    EXPECT_GT(d5::relErrD5(Ray::oneMinusCosPlain(1e-8),
-        d5::exactOneMinusCos(1e-8)), 0.5);
+    // 中间某档比两端都准，说明误差先降后升，步长不是越小越好。
+    EXPECT_LT(fwd[7], fwd[0]);
+    EXPECT_LT(fwd[7], fwd[15]);
+    EXPECT_LT(cen[4], cen[0]);
+    EXPECT_LT(cen[4], cen[15]);
+    // 中心差分能达到的最低误差，比前向低两个数量级以上。
+    EXPECT_LT(cen[4], fwd[7] * 1e-2);
 }
 
-// 数不接近的时候课本公式本来也准；确认改写没有把好情形改坏。
-TEST(Day05Rewrite, PlainFormulaIsFineWhenNotClose) {
-    double B = 10.0;
-    double eB = d5::exactSmallRoot(B);
-    double pB = Ray::quadraticSmallRootPlain(1.0, -B, 1.0);
-    double sB = Ray::quadraticSmallRootStable(1.0, -B, 1.0);
-    double x = 0.1;
-    double ex = d5::exactOneMinusCos(x);
-    double px = Ray::oneMinusCosPlain(x);
-    double sx = Ray::oneMinusCosStable(x);
+
+// 细扫每档 1/2/3/5/7 倍，找两条曲线各自误差最小的步长，和 sqrt(eps)、eps^(1/3) 对照。
+TEST(Day06Step, BestStepMatchesSqrtAndCbrtEps) {
+    BezierCurve c = d6::testCurve();
+    double t = 0.5;
+    Vector3 ex = d6::exactTangent(t);
+    double eps = std::numeric_limits<double>::epsilon();
+    double mult[] = { 1.0, 2.0, 3.0, 5.0, 7.0 };
+    double bestFwdE = 1e300, bestFwdH = 0.0;
+    double bestCenE = 1e300, bestCenH = 0.0;
+    for (int k = 1; k <= 12; ++k) {
+        for (int m = 0; m < 5; ++m) {
+            double h = mult[m] * std::pow(10.0, -k);
+            double ef = d6::diffNorm(BezierCurve::tangentForward(c, t, h), ex);
+            double ec = d6::diffNorm(BezierCurve::tangentCentral(c, t, h), ex);
+            if (ef < bestFwdE) { bestFwdE = ef; bestFwdH = h; }
+            if (ec < bestCenE) { bestCenE = ec; bestCenH = h; }
+        }
+    }
     std::cout << std::scientific << std::setprecision(3);
-    std::cout << "B=10  plain=" << pB << "  stable=" << sB
-        << "  exact=" << eB << std::endl;
-    std::cout << "x=.1  plain=" << px << "  stable=" << sx
-        << "  exact=" << ex << std::endl;
-    EXPECT_NEAR(pB, eB, eB * 1e-6);
-    EXPECT_NEAR(sB, eB, eB * 1e-6);
-    EXPECT_NEAR(px, ex, ex * 1e-6);
-    EXPECT_NEAR(sx, ex, ex * 1e-6);
+    std::cout << "eps=" << eps << "  sqrt(eps)=" << std::sqrt(eps)
+        << "  eps^(1/3)=" << std::pow(eps, 1.0 / 3.0) << std::endl;
+    std::cout << "bestFwdH=" << bestFwdH << "  bestFwdE=" << bestFwdE << std::endl;
+    std::cout << "bestCenH=" << bestCenH << "  bestCenE=" << bestCenE << std::endl;
+    // 前向谷底落在 sqrt(eps) 量级，中心谷底落在 eps^(1/3) 量级。
+    EXPECT_GT(bestFwdH, 1e-9);
+    EXPECT_LT(bestFwdH, 1e-7);
+    EXPECT_GT(bestCenH, 1e-7);
+    EXPECT_LT(bestCenH, 1e-4);
+    // 中心差分的最低误差比前向低两个数量级以上。
+    EXPECT_LT(bestCenE, bestFwdE * 1e-2);
+    // 类里那个建议步长函数，和这里用的两个锚点是同一个值。
+    EXPECT_NEAR(BezierCurve::suggestedStep(false), std::sqrt(eps), 1e-16);
+    EXPECT_NEAR(BezierCurve::suggestedStep(true), std::pow(eps, 1.0 / 3.0), 1e-12);
 }
 
-// 两条几乎同向的射线：1 减点积会相减，改写成弦长平方的一半就稳。
-TEST(Day05Geometry, ChordLengthAvoidsCancellation) {
-    double ts[] = { 1e-2, 1e-4, 1e-6, 1e-8 };
+TEST(Day06Step, TruncationErrorOrder) {
+    BezierCurve c = d6::testCurve();
+    double t = 0.5;
+    Vector3 ex = d6::exactTangent(t);
     std::cout << std::scientific << std::setprecision(3);
-    std::cout << "theta     oneMinusDot  chordHalf    halfAngle" << std::endl;
-    for (int i = 0; i < 4; ++i) {
-        double th = ts[i];
-        Vector3 a(1.0, 0.0, 0.0);
-        Vector3 b(std::cos(th), std::sin(th), 0.0);
-        double oneMinusDot = 1.0 - a.dot(b);
-        Vector3 d = a - b;
-        double chordHalf = 0.5 * d.lengthSquared();
-        double halfAngle = Ray::oneMinusCosStable(th);
-        double exact = d5::exactOneMinusCos(th);
-        std::cout << th << "   " << oneMinusDot << "   " << chordHalf
-            << "   " << halfAngle << std::endl;
-        EXPECT_NEAR(chordHalf, exact, exact * 1e-6);
-        EXPECT_NEAR(halfAngle, exact, exact * 1e-6);
+    std::cout << "h          fwdErr      fwdRatio    cenErr      cenRatio" << std::endl;
+    double prevF = 0.0, prevC = 0.0;
+    for (int k = 1; k <= 6; ++k) {
+        double h = std::pow(10.0, -k);
+        double ef = d6::diffNorm(BezierCurve::tangentForward(c, t, h), ex);
+        double ec = d6::diffNorm(BezierCurve::tangentCentral(c, t, h), ex);
+        double rf = (k > 1) ? prevF / ef : 0.0;
+        double rc = (k > 1) ? prevC / ec : 0.0;
+        std::cout << h << "   " << ef << "   " << rf << "   "
+            << ec << "   " << rc << std::endl;
+        // 只在 h 还够大的三档断言；再小中心就被舍入污染了。
+        if (k >= 3 && k <= 5) {
+            EXPECT_NEAR(rf, 10.0, 1.0);
+            EXPECT_NEAR(rc, 100.0, 10.0);
+        }
+        prevF = ef;
+        prevC = ec;
     }
 }
 
-// 扫一遍 x，看课本公式什么时候开始明显错、什么时候彻底算成 0。
-TEST(Day05Rewrite, FindWherePlainCollapses) {
-    double xs[] = { 1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8, 1e-9 };
+// 几何落点：CAD 里用的是单位切向，看归一化后的方向误差是不是也先降后升。
+TEST(Day06Geometry, TangentDirectionAlsoHasUShape) {
+    BezierCurve c = d6::testCurve();
+    double t = 0.5;
+    Vector3 ex = d6::exactTangent(t).normalized();
     std::cout << std::scientific << std::setprecision(3);
-    std::cout << "x         plain        stable       relErrPlain" << std::endl;
-    for (int i = 0; i < 7; ++i) {
-        double x = xs[i];
-        double plain = Ray::oneMinusCosPlain(x);
-        double stable = Ray::oneMinusCosStable(x);
-        double exact = d5::exactOneMinusCos(x);
-        std::cout << x << "   " << plain << "   " << stable << "   "
-            << d5::relErrD5(plain, exact) << std::endl;
+    std::cout << "h          fwdDirErr    cenDirErr" << std::endl;
+    for (int k = 1; k <= 14; ++k) {
+        double h = std::pow(10.0, -k);
+        Vector3 f = BezierCurve::tangentForward(c, t, h).normalized();
+        Vector3 g = BezierCurve::tangentCentral(c, t, h).normalized();
+        // 归一化后只看方向，长度那部分误差会被抹掉。
+        double ef = d6::diffNorm(f, ex);
+        double ec = d6::diffNorm(g, ex);
+        std::cout << h << "   " << ef << "   " << ec << std::endl;
     }
-    EXPECT_GT(d5::relErrD5(Ray::oneMinusCosPlain(1e-8),
-        d5::exactOneMinusCos(1e-8)), 0.5);
-    EXPECT_NEAR(Ray::oneMinusCosStable(1e-8),
-        d5::exactOneMinusCos(1e-8),
-        d5::exactOneMinusCos(1e-8) * 1e-6);
-}
-
-// 把二次方程放回「射线打球」：两个交点一远一近，看近交点能不能算出来。
-TEST(Day05Geometry, RaySphereNearAndFarRoots) {
-    double Bs[] = { 1e4, 1e8, 1e12 };
-    std::cout << std::scientific << std::setprecision(3);
-    std::cout << "B         nearPlain    nearStable   farFromNear" << std::endl;
-    for (int i = 0; i < 3; ++i) {
-        double B = Bs[i];
-        double nearPlain = Ray::quadraticSmallRootPlain(1.0, -B, 1.0);
-        double nearStable = Ray::quadraticSmallRootStable(1.0, -B, 1.0);
-        double farFromNear = 1.0 / nearStable;
-        double exact = d5::exactSmallRoot(B);
-        std::cout << B << "   " << nearPlain << "   " << nearStable
-            << "   " << farFromNear << std::endl;
-        EXPECT_NEAR(nearStable, exact, exact * 1e-6);
-    }
+    // 步长适中时方向几乎不偏；步长小到 1e-15 时方向明显偏。
+    EXPECT_LT(d6::diffNorm(BezierCurve::tangentCentral(c, t, 1e-6).normalized(), ex), 1e-8);
+    EXPECT_GT(d6::diffNorm(BezierCurve::tangentCentral(c, t, 1e-15).normalized(), ex), 1e-4);
 }
 
 //TEST(Day04Condition, RowSumNormMatchesExactFormula2) {

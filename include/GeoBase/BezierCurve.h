@@ -30,6 +30,16 @@ public:
     // 曲线导数
     Vector3 derivative(double t) const;
 
+
+    // 用前向差分估 t 处的切线：(B(t+h) - B(t)) / h，h 是步长。
+    static Vector3 tangentForward(const BezierCurve& curve, double t, double h);
+
+    // 用中心差分估 t 处的切线：(B(t+h) - B(t-h)) / (2h)，比前向少一阶截断误差。
+    static Vector3 tangentCentral(const BezierCurve& curve, double t, double h);
+
+    // 按机器精度给一个建议步长：前向用 sqrt(eps)，中心用 eps 的三次方根。
+    static double suggestedStep(bool central);
+
 private:
 
 	std::vector<Point3> m_controlPoints;
