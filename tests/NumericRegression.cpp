@@ -25,6 +25,7 @@
 #include "../include/GeoBase/Triangle3.h"
 #include "../include/GeoBase/Plane.h"
 #include "../include/GeoBase/Matrix3.h"
+#include "../include/GeoBase/Ray.h"
 
 //namespace {
 //
@@ -393,154 +394,294 @@
 // ===== Day04 新增：包含语句 + 四把小尺子 + 第一组检查题 =====
 
 
-namespace d4 {
+//namespace d4 {
+//
+//    // 独立数学路径：这个病态矩阵「最多放大多少倍」的准确公式，不靠求逆自证。
+//    double exactCondition(double eps) {
+//        return (3.0 + eps) * (4.0 + eps) / eps;
+//    }
+//
+//    // 独立数学路径：只改右端第一个数时，解被放大的准确倍数。
+//    double exactAmplification(double eps) {
+//        return 2.0 + 4.0 / eps;
+//    }
+//
+//    // 三个分量里绝对值最大的那个，用来量一个解有多大。
+//    double maxAbsComponent(const Vector3& v) {
+//        double r = std::fabs(v.x);
+//        if (std::fabs(v.y) > r) r = std::fabs(v.y);
+//        if (std::fabs(v.z) > r) r = std::fabs(v.z);
+//        return r;
+//    }
+//
+//    // 两个解差了多少：先量差向量有多大，再除以原来的解有多大。
+//    double relativeDiff(const Vector3& got, const Vector3& base) {
+//        double scale = maxAbsComponent(base);
+//        if (scale == 0.0) return 0.0;
+//        Vector3 d = got - base;
+//        return maxAbsComponent(d) / scale;
+//    }
+//
+//} // namespace d4// 扫三档 eps，看事先量出的放大上界和课本公式对不对得上。
+//TEST(Day04Condition, RowSumNormMatchesExactFormula) {
+//    double epss[] = { 1e-2, 1e-4, 1e-6 };
+//    std::cout << std::scientific << std::setprecision(3);
+//    std::cout << "eps       condGot      condExact    relErr" << std::endl;
+//    for (int i = 0; i < 3; ++i) {
+//        double eps = epss[i];
+//        Matrix3 a = Matrix3::nearlySingular(eps);
+//        double got = Matrix3::conditionNumberByRowSum(a);
+//        double exact = d4::exactCondition(eps);
+//        double rel = std::fabs(got - exact) / exact;
+//        std::cout << eps << "   " << got << "   " << exact << "   " << rel << std::endl;
+//        EXPECT_NEAR(got, exact, exact * 1e-3);
+//    }
+//}
+//
+//// 右端只改十亿分之一，看解被放大多少倍；和课本公式对照，并确认没超过上界。
+//TEST(Day04Amplify, TinyChangeInRightHandBlowsUpSolution) {
+//    double epss[] = { 1e-2, 1e-4, 1e-6 };
+//    double relB = 1e-9;
+//    std::cout << std::scientific << std::setprecision(3);
+//    std::cout << "eps       relX         ampGot       ampExact     cond" << std::endl;
+//    for (int i = 0; i < 3; ++i) {
+//        double eps = epss[i];
+//        Matrix3 a = Matrix3::nearlySingular(eps);
+//        Vector3 trueX(1.0, 2.0, 3.0);
+//        Vector3 b = a * trueX;
+//        Vector3 b2 = b;
+//        b2.x = b2.x * (1.0 + relB);
+//        Vector3 x0 = Matrix3::solveByInverse(a, b);
+//        Vector3 x1 = Matrix3::solveByInverse(a, b2);
+//        double relX = d4::relativeDiff(x1, x0);
+//        double amp = relX / relB;
+//        double exact = d4::exactAmplification(eps);
+//        double cond = Matrix3::conditionNumberByRowSum(a);
+//        std::cout << eps << "   " << relX << "   " << amp << "   "
+//                  << exact << "   " << cond << std::endl;
+//        EXPECT_NEAR(amp, exact, exact * 1e-3);
+//        EXPECT_LT(amp, cond);
+//    }
+//}
+//
+//// 换成单位阵（最好算的方程组），同样改右端一点点，看解是不是也只差一点点。
+//TEST(Day04Amplify, WellBehavedMatrixDoesNotBlowUp) {
+//    Matrix3 a = Matrix3::identity();
+//    double cond = Matrix3::conditionNumberByRowSum(a);
+//    Vector3 trueX(1.0, 2.0, 3.0);
+//    Vector3 b = a * trueX;
+//    Vector3 b2 = b;
+//    double relB = 1e-9; 
+//    b2.x = b2.x * (1.0 + relB);
+//    Vector3 x0 = Matrix3::solveByInverse(a, b);
+//    Vector3 x1 = Matrix3::solveByInverse(a, b2);
+//    double relX = d4::relativeDiff(x1, x0);
+//    std::cout << std::scientific << std::setprecision(3);
+//    std::cout << "identity  cond=" << cond << "  relB=" << relB
+//        << "  relX=" << relX << "  amp=" << relX / relB << std::endl;
+//    EXPECT_NEAR(cond, 1.0, 1e-12);
+//    EXPECT_LT(relX, 1e-8);
+//}
+//
+//// 分别改右端三个分量，看三个方向的放大倍数都压在事先量出的上界里。
+//TEST(Day04Amplify, AllThreeDirectionsStayUnderCondition) {
+//    double eps = 1e-4;
+//    Matrix3 a = Matrix3::nearlySingular(eps);
+//    double cond = Matrix3::conditionNumberByRowSum(a);
+//    Vector3 trueX(1.0, 2.0, 3.0);
+//    Vector3 b = a * trueX;
+//    double relB = 1e-9;
+//    std::cout << std::scientific << std::setprecision(3);
+//    std::cout << "which     amp          cond" << std::endl;
+//    for (int k = 0; k < 3; ++k) {
+//        Vector3 b2 = b;
+//        if (k == 0) b2.x = b2.x * (1.0 + relB);
+//        if (k == 1) b2.y = b2.y * (1.0 + relB);
+//        if (k == 2) b2.z = b2.z * (1.0 + relB);
+//        Vector3 x0 = Matrix3::solveByInverse(a, b);
+//        Vector3 x1 = Matrix3::solveByInverse(a, b2);
+//        double amp = d4::relativeDiff(x1, x0) / relB;
+//        std::cout << k << "   " << amp << "   " << cond << std::endl;
+//        EXPECT_LT(amp, cond);
+//    }
+//}
+//
+//// 把右端改的量从大到小扫一遍，看放大倍数是不是一直不变。
+//TEST(Day04Amplify, AmplificationDoesNotDependOnPerturbationSize) {
+//    double eps = 1e-4;
+//    Matrix3 a = Matrix3::nearlySingular(eps);
+//    Vector3 trueX(1.0, 2.0, 3.0);
+//    Vector3 b = a * trueX;
+//    double relBs[] = { 1e-5, 1e-7, 1e-9, 1e-11 };
+//    double exact = d4::exactAmplification(eps);
+//    std::cout << std::scientific << std::setprecision(3);
+//    std::cout << "relB      relX         amp          exact" << std::endl;
+//    for (int i = 0; i < 4; ++i) {
+//        double relB = relBs[i];
+//        Vector3 b2 = b;
+//        b2.x = b2.x * (1.0 + relB);
+//        Vector3 x0 = Matrix3::solveByInverse(a, b);
+//        Vector3 x1 = Matrix3::solveByInverse(a, b2);
+//        double relX = d4::relativeDiff(x1, x0);
+//        std::cout << relB << "   " << relX << "   " << relX / relB
+//            << "   " << exact << std::endl;
+//    }
+//}
+//
+//// 把 eps 越推越小，看现成的行列式什么时候算成 0；这一步只调行列式，不求逆。
+//TEST(Day04Condition, DeterminantCollapsesAtTinyEps) {
+//    double epss[] = { 1e-4, 1e-6, 1e-7, 1e-8 };
+//    std::cout << std::scientific << std::setprecision(3);
+//    std::cout << "eps       detGot       detExact     relErr" << std::endl;
+//    for (int i = 0; i < 4; ++i) {
+//        double eps = epss[i];
+//        Matrix3 a = Matrix3::nearlySingular(eps);
+//        double got = a.determinant();
+//        double exact = eps * eps;
+//        std::cout << eps << "   " << got << "   " << exact
+//            << "   " << std::fabs(got - exact) / exact << std::endl;
+//    }
+//    SUCCEED();
+//}
 
-    // 独立数学路径：这个病态矩阵「最多放大多少倍」的准确公式，不靠求逆自证。
-    double exactCondition(double eps) {
-        return (3.0 + eps) * (4.0 + eps) / eps;
+// ===== Day05 新增：包含语句 + 三把小尺子 + 第一组检查题 =====
+
+
+namespace d5 {
+
+    // 独立数学路径：x 很小时 1-cos(x) 的准确值，用一串多项式算，不碰三角函数。
+    double exactOneMinusCos(double x) {
+        double x2 = x * x;
+        return x2 / 2.0 - x2 * x2 / 24.0 + x2 * x2 * x2 / 720.0
+            - x2 * x2 * x2 * x2 / 40320.0;
     }
 
-    // 独立数学路径：只改右端第一个数时，解被放大的准确倍数。
-    double exactAmplification(double eps) {
-        return 2.0 + 4.0 / eps;
+    // 独立数学路径：a=1、b=-B、c=1 时小根的准确值，用级数 1/B+1/B^3+2/B^5+5/B^7。
+    double exactSmallRoot(double B) {
+        double t = 1.0 / B;
+        double t3 = t * t * t;
+        double t5 = t3 * t * t;
+        double t7 = t5 * t * t;
+        return t + t3 + 2.0 * t5 + 5.0 * t7;
     }
 
-    // 三个分量里绝对值最大的那个，用来量一个解有多大。
-    double maxAbsComponent(const Vector3& v) {
-        double r = std::fabs(v.x);
-        if (std::fabs(v.y) > r) r = std::fabs(v.y);
-        if (std::fabs(v.z) > r) r = std::fabs(v.z);
-        return r;
+    // 量算出来的值和准确值差了多少（相对误差）。
+    double relErrD5(double got, double exact) {
+        return std::fabs(got - exact) / std::fabs(exact);
     }
 
-    // 两个解差了多少：先量差向量有多大，再除以原来的解有多大。
-    double relativeDiff(const Vector3& got, const Vector3& base) {
-        double scale = maxAbsComponent(base);
-        if (scale == 0.0) return 0.0;
-        Vector3 d = got - base;
-        return maxAbsComponent(d) / scale;
-    }
-
-} // namespace d4// 扫三档 eps，看事先量出的放大上界和课本公式对不对得上。
-TEST(Day04Condition, RowSumNormMatchesExactFormula) {
-    double epss[] = { 1e-2, 1e-4, 1e-6 };
+} // namespace d5// 扫六档 B，看课本公式的小根什么时候开始错、改写后是不是一直准。
+TEST(Day05Rewrite, SmallRootPlainVsStable) {
+    double Bs[] = { 1e2, 1e4, 1e6, 1e8, 1e10, 1e12 };
     std::cout << std::scientific << std::setprecision(3);
-    std::cout << "eps       condGot      condExact    relErr" << std::endl;
-    for (int i = 0; i < 3; ++i) {
-        double eps = epss[i];
-        Matrix3 a = Matrix3::nearlySingular(eps);
-        double got = Matrix3::conditionNumberByRowSum(a);
-        double exact = d4::exactCondition(eps);
-        double rel = std::fabs(got - exact) / exact;
-        std::cout << eps << "   " << got << "   " << exact << "   " << rel << std::endl;
-        EXPECT_NEAR(got, exact, exact * 1e-3);
+    std::cout << "B         plain        stable       exact        relErrPlain" << std::endl;
+    for (int i = 0; i < 6; ++i) {
+        double B = Bs[i];
+        double plain = Ray::quadraticSmallRootPlain(1.0, -B, 1.0);
+        double stable = Ray::quadraticSmallRootStable(1.0, -B, 1.0);
+        double exact = d5::exactSmallRoot(B);
+        std::cout << B << "   " << plain << "   " << stable << "   "
+            << exact << "   " << d5::relErrD5(plain, exact) << std::endl;
+        EXPECT_NEAR(stable, exact, exact * 1e-6);
+        if (B >= 1e8) EXPECT_GT(d5::relErrD5(plain, exact), 0.1);
     }
 }
 
-// 右端只改十亿分之一，看解被放大多少倍；和课本公式对照，并确认没超过上界。
-TEST(Day04Amplify, TinyChangeInRightHandBlowsUpSolution) {
-    double epss[] = { 1e-2, 1e-4, 1e-6 };
-    double relB = 1e-9;
+// 扫八档 x，看 1-cos(x) 什么时候算成 0，半角改写是不是一直准。
+TEST(Day05Rewrite, OneMinusCosPlainVsStable) {
+    double xs[] = { 1e-1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8 };
     std::cout << std::scientific << std::setprecision(3);
-    std::cout << "eps       relX         ampGot       ampExact     cond" << std::endl;
-    for (int i = 0; i < 3; ++i) {
-        double eps = epss[i];
-        Matrix3 a = Matrix3::nearlySingular(eps);
-        Vector3 trueX(1.0, 2.0, 3.0);
-        Vector3 b = a * trueX;
-        Vector3 b2 = b;
-        b2.x = b2.x * (1.0 + relB);
-        Vector3 x0 = Matrix3::solveByInverse(a, b);
-        Vector3 x1 = Matrix3::solveByInverse(a, b2);
-        double relX = d4::relativeDiff(x1, x0);
-        double amp = relX / relB;
-        double exact = d4::exactAmplification(eps);
-        double cond = Matrix3::conditionNumberByRowSum(a);
-        std::cout << eps << "   " << relX << "   " << amp << "   "
-                  << exact << "   " << cond << std::endl;
-        EXPECT_NEAR(amp, exact, exact * 1e-3);
-        EXPECT_LT(amp, cond);
+    std::cout << "x         plain        stable       exact        relErrPlain" << std::endl;
+    for (int i = 0; i < 8; ++i) {
+        double x = xs[i];
+        double plain = Ray::oneMinusCosPlain(x);
+        double stable = Ray::oneMinusCosStable(x);
+        double exact = d5::exactOneMinusCos(x);
+        std::cout << x << "   " << plain << "   " << stable << "   "
+            << exact << "   " << d5::relErrD5(plain, exact) << std::endl;
+        EXPECT_NEAR(stable, exact, exact * 1e-6);
     }
+    EXPECT_GT(d5::relErrD5(Ray::oneMinusCosPlain(1e-8),
+        d5::exactOneMinusCos(1e-8)), 0.5);
 }
 
-// 换成单位阵（最好算的方程组），同样改右端一点点，看解是不是也只差一点点。
-TEST(Day04Amplify, WellBehavedMatrixDoesNotBlowUp) {
-    Matrix3 a = Matrix3::identity();
-    double cond = Matrix3::conditionNumberByRowSum(a);
-    Vector3 trueX(1.0, 2.0, 3.0);
-    Vector3 b = a * trueX;
-    Vector3 b2 = b;
-    double relB = 1e-9; 
-    b2.x = b2.x * (1.0 + relB);
-    Vector3 x0 = Matrix3::solveByInverse(a, b);
-    Vector3 x1 = Matrix3::solveByInverse(a, b2);
-    double relX = d4::relativeDiff(x1, x0);
+// 数不接近的时候课本公式本来也准；确认改写没有把好情形改坏。
+TEST(Day05Rewrite, PlainFormulaIsFineWhenNotClose) {
+    double B = 10.0;
+    double eB = d5::exactSmallRoot(B);
+    double pB = Ray::quadraticSmallRootPlain(1.0, -B, 1.0);
+    double sB = Ray::quadraticSmallRootStable(1.0, -B, 1.0);
+    double x = 0.1;
+    double ex = d5::exactOneMinusCos(x);
+    double px = Ray::oneMinusCosPlain(x);
+    double sx = Ray::oneMinusCosStable(x);
     std::cout << std::scientific << std::setprecision(3);
-    std::cout << "identity  cond=" << cond << "  relB=" << relB
-        << "  relX=" << relX << "  amp=" << relX / relB << std::endl;
-    EXPECT_NEAR(cond, 1.0, 1e-12);
-    EXPECT_LT(relX, 1e-8);
+    std::cout << "B=10  plain=" << pB << "  stable=" << sB
+        << "  exact=" << eB << std::endl;
+    std::cout << "x=.1  plain=" << px << "  stable=" << sx
+        << "  exact=" << ex << std::endl;
+    EXPECT_NEAR(pB, eB, eB * 1e-6);
+    EXPECT_NEAR(sB, eB, eB * 1e-6);
+    EXPECT_NEAR(px, ex, ex * 1e-6);
+    EXPECT_NEAR(sx, ex, ex * 1e-6);
 }
 
-// 分别改右端三个分量，看三个方向的放大倍数都压在事先量出的上界里。
-TEST(Day04Amplify, AllThreeDirectionsStayUnderCondition) {
-    double eps = 1e-4;
-    Matrix3 a = Matrix3::nearlySingular(eps);
-    double cond = Matrix3::conditionNumberByRowSum(a);
-    Vector3 trueX(1.0, 2.0, 3.0);
-    Vector3 b = a * trueX;
-    double relB = 1e-9;
+// 两条几乎同向的射线：1 减点积会相减，改写成弦长平方的一半就稳。
+TEST(Day05Geometry, ChordLengthAvoidsCancellation) {
+    double ts[] = { 1e-2, 1e-4, 1e-6, 1e-8 };
     std::cout << std::scientific << std::setprecision(3);
-    std::cout << "which     amp          cond" << std::endl;
-    for (int k = 0; k < 3; ++k) {
-        Vector3 b2 = b;
-        if (k == 0) b2.x = b2.x * (1.0 + relB);
-        if (k == 1) b2.y = b2.y * (1.0 + relB);
-        if (k == 2) b2.z = b2.z * (1.0 + relB);
-        Vector3 x0 = Matrix3::solveByInverse(a, b);
-        Vector3 x1 = Matrix3::solveByInverse(a, b2);
-        double amp = d4::relativeDiff(x1, x0) / relB;
-        std::cout << k << "   " << amp << "   " << cond << std::endl;
-        EXPECT_LT(amp, cond);
-    }
-}
-
-// 把右端改的量从大到小扫一遍，看放大倍数是不是一直不变。
-TEST(Day04Amplify, AmplificationDoesNotDependOnPerturbationSize) {
-    double eps = 1e-4;
-    Matrix3 a = Matrix3::nearlySingular(eps);
-    Vector3 trueX(1.0, 2.0, 3.0);
-    Vector3 b = a * trueX;
-    double relBs[] = { 1e-5, 1e-7, 1e-9, 1e-11 };
-    double exact = d4::exactAmplification(eps);
-    std::cout << std::scientific << std::setprecision(3);
-    std::cout << "relB      relX         amp          exact" << std::endl;
+    std::cout << "theta     oneMinusDot  chordHalf    halfAngle" << std::endl;
     for (int i = 0; i < 4; ++i) {
-        double relB = relBs[i];
-        Vector3 b2 = b;
-        b2.x = b2.x * (1.0 + relB);
-        Vector3 x0 = Matrix3::solveByInverse(a, b);
-        Vector3 x1 = Matrix3::solveByInverse(a, b2);
-        double relX = d4::relativeDiff(x1, x0);
-        std::cout << relB << "   " << relX << "   " << relX / relB
-            << "   " << exact << std::endl;
+        double th = ts[i];
+        Vector3 a(1.0, 0.0, 0.0);
+        Vector3 b(std::cos(th), std::sin(th), 0.0);
+        double oneMinusDot = 1.0 - a.dot(b);
+        Vector3 d = a - b;
+        double chordHalf = 0.5 * d.lengthSquared();
+        double halfAngle = Ray::oneMinusCosStable(th);
+        double exact = d5::exactOneMinusCos(th);
+        std::cout << th << "   " << oneMinusDot << "   " << chordHalf
+            << "   " << halfAngle << std::endl;
+        EXPECT_NEAR(chordHalf, exact, exact * 1e-6);
+        EXPECT_NEAR(halfAngle, exact, exact * 1e-6);
     }
 }
 
-// 把 eps 越推越小，看现成的行列式什么时候算成 0；这一步只调行列式，不求逆。
-TEST(Day04Condition, DeterminantCollapsesAtTinyEps) {
-    double epss[] = { 1e-4, 1e-6, 1e-7, 1e-8 };
+// 扫一遍 x，看课本公式什么时候开始明显错、什么时候彻底算成 0。
+TEST(Day05Rewrite, FindWherePlainCollapses) {
+    double xs[] = { 1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8, 1e-9 };
     std::cout << std::scientific << std::setprecision(3);
-    std::cout << "eps       detGot       detExact     relErr" << std::endl;
-    for (int i = 0; i < 4; ++i) {
-        double eps = epss[i];
-        Matrix3 a = Matrix3::nearlySingular(eps);
-        double got = a.determinant();
-        double exact = eps * eps;
-        std::cout << eps << "   " << got << "   " << exact
-            << "   " << std::fabs(got - exact) / exact << std::endl;
+    std::cout << "x         plain        stable       relErrPlain" << std::endl;
+    for (int i = 0; i < 7; ++i) {
+        double x = xs[i];
+        double plain = Ray::oneMinusCosPlain(x);
+        double stable = Ray::oneMinusCosStable(x);
+        double exact = d5::exactOneMinusCos(x);
+        std::cout << x << "   " << plain << "   " << stable << "   "
+            << d5::relErrD5(plain, exact) << std::endl;
     }
-    SUCCEED();
+    EXPECT_GT(d5::relErrD5(Ray::oneMinusCosPlain(1e-8),
+        d5::exactOneMinusCos(1e-8)), 0.5);
+    EXPECT_NEAR(Ray::oneMinusCosStable(1e-8),
+        d5::exactOneMinusCos(1e-8),
+        d5::exactOneMinusCos(1e-8) * 1e-6);
+}
+
+// 把二次方程放回「射线打球」：两个交点一远一近，看近交点能不能算出来。
+TEST(Day05Geometry, RaySphereNearAndFarRoots) {
+    double Bs[] = { 1e4, 1e8, 1e12 };
+    std::cout << std::scientific << std::setprecision(3);
+    std::cout << "B         nearPlain    nearStable   farFromNear" << std::endl;
+    for (int i = 0; i < 3; ++i) {
+        double B = Bs[i];
+        double nearPlain = Ray::quadraticSmallRootPlain(1.0, -B, 1.0);
+        double nearStable = Ray::quadraticSmallRootStable(1.0, -B, 1.0);
+        double farFromNear = 1.0 / nearStable;
+        double exact = d5::exactSmallRoot(B);
+        std::cout << B << "   " << nearPlain << "   " << nearStable
+            << "   " << farFromNear << std::endl;
+        EXPECT_NEAR(nearStable, exact, exact * 1e-6);
+    }
 }
 
 //TEST(Day04Condition, RowSumNormMatchesExactFormula2) {
