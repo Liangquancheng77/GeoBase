@@ -487,3 +487,233 @@ TEST(Day10Cholesky, CheaperThanLUAndMatchesOtherSolvers) {
     EXPECT_LT(d10::maxMatErr(L * L.transpose(), A), 1e-12);
     EXPECT_LT(d10::maxMatErr(Lu * Uu, A), 1e-12);
 }
+
+
+// [D11] 
+namespace d11 {
+
+    // 造今天的全整数不定例子矩阵：它正好等于手算的 L、D、L 的转置相乘。
+    Matrix3 indefiniteA() {
+        Matrix3 a;
+        a.m[0][0] = 4.0;  a.m[0][1] = 8.0;  a.m[0][2] = 12.0;
+        a.m[1][0] = 8.0;  a.m[1][1] = 13.0; a.m[1][2] = 12.0;
+        a.m[2][0] = 12.0; a.m[2][1] = 12.0; a.m[2][2] = -7.0;
+        return a;
+    }
+
+    // 造一个指定九个格子的矩阵，用来试三种不够格和两种半正定。
+    Matrix3 makeMatrix(double a00, double a01, double a02,
+        double a10, double a11, double a12,
+        double a20, double a21, double a22) {
+        Matrix3 a;
+        a.m[0][0] = a00; a.m[0][1] = a01; a.m[0][2] = a02;
+        a.m[1][0] = a10; a.m[1][1] = a11; a.m[1][2] = a12;
+        a.m[2][0] = a20; a.m[2][1] = a21; a.m[2][2] = a22;
+        return a;
+    }
+
+    // 手算右端：把真解代进 A 的三行得到 b，不用任何求解器，是独立的参考答案。
+    Vector3 rightHandFor(double x0, double x1, double x2) {
+        return Vector3(4.0 * x0 + 8.0 * x1 + 12.0 * x2,
+            8.0 * x0 + 13.0 * x1 + 12.0 * x2,
+            12.0 * x0 + 12.0 * x1 - 7.0 * x2);
+    }
+
+    // 量一个解和真解差多少：三个分量里差得最多的那个。
+    double maxVecErr(const Vector3& got, double x0, double x1, double x2) {
+        double e0 = std::fabs(got.x - x0);
+        double e1 = std::fabs(got.y - x1);
+        double e2 = std::fabs(got.z - x2);
+        double m = (e0 > e1) ? e0 : e1;
+        if (e2 > m) m = e2;
+        return m;
+    }
+
+    // 量两个矩阵差多少：九个位置里差得最多的那个。
+    double maxMatErr(const Matrix3& got, const Matrix3& ref) {
+        double m = 0.0;
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j) {
+                double e = std::fabs(got.m[i][j] - ref.m[i][j]);
+                if (e > m) m = e;
+            }
+        return m;
+    }
+
+    // 检查一个矩阵是不是全零：分解失败时 L 必须被清成这样。
+    bool isAllZero(const Matrix3& a) {
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j)
+                if (a.m[i][j] != 0.0) return false;
+        return true;
+    }
+
+    // 还原：把 L、D、L 的转置乘回去，看是不是等于原来的 A。
+    Matrix3 reconstruct(const Matrix3& L, const double d[3]) {
+        Matrix3 LD;
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j) LD.m[i][j] = L.m[i][j] * d[j];
+        return LD * L.transpose();
+    }
+
+    // 行列式的独立尺子：L 的对角全是 1，所以 det A 就等于 D 三个对角相乘。
+    double detFromD(const double d[3]) {
+        return d[0] * d[1] * d[2];
+    }
+
+} // namespace d11// 第一题：这个矩阵确实是不定的，Day10 的 Cholesky 挡住它，今天的不开方拆法能拆开。
+TEST(Day11LDL, IndefiniteIsRejectedByCholeskyButWorksHere) {
+    Matrix3 A = d11::indefiniteA();
+    Matrix3 Lc;
+    long long opsC = 0;
+    EXPECT_FALSE(Matrix3::choleskyDecompose(A, Lc, opsC));
+    EXPECT_FALSE(Matrix3::isPositiveDefiniteByMinors(A));
+
+    Matrix3 L;
+    double d[3] = { 0.0, 0.0, 0.0 };
+    long long ops = 0;
+    EXPECT_TRUE(Matrix3::ldlDecompose(A, L, d, ops));
+    EXPECT_EQ(ops, 11);
+    EXPECT_DOUBLE_EQ(d[0], 4.0);
+    EXPECT_DOUBLE_EQ(d[1], -3.0);
+    EXPECT_DOUBLE_EQ(d[2], 5.0);
+
+    int neg = -1, zero = -1;
+    Matrix3::diagonalSigns(d, neg, zero);
+    EXPECT_EQ(neg, 1);
+    EXPECT_EQ(zero, 0);
+    EXPECT_DOUBLE_EQ(A.determinant(), -60.0);
+    EXPECT_DOUBLE_EQ(d11::detFromD(d), -60.0);
+    EXPECT_LT(d11::maxMatErr(d11::reconstruct(L, d), A), 1e-12);
+    std::cout << "D11 indefinite: d = " << d[0] << " " << d[1] << " " << d[2]
+        << "  chol ops = " << opsC << "  ldl ops = " << ops << std::endl;
+}
+
+// 第二题：还原、三组手算右端、每右端 9 次乘除，并与 Day09 的 LU 解同一个方程组对照。
+TEST(Day11LDL, ReproducesAAndSolvesThreeRightHands) {
+    Matrix3 A = d11::indefiniteA();
+    Matrix3 L;
+    double d[3] = { 0.0, 0.0, 0.0 };
+    long long ops = 0;
+    ASSERT_TRUE(Matrix3::ldlDecompose(A, L, d, ops));
+    EXPECT_LT(d11::maxMatErr(d11::reconstruct(L, d), A), 1e-12);
+
+    Matrix3 Lu, Uu;
+    long long opsLU = 0;
+    Matrix3::luDecompose(A, Lu, Uu, opsLU);
+
+    double truths[3][3] = { { 2.0, 3.0, 4.0 },{ 3.0, -2.0, 5.0 },{ -3.0, 5.0, -2.0 } };
+    for (int k = 0; k < 3; ++k) {
+        Vector3 b = d11::rightHandFor(truths[k][0], truths[k][1], truths[k][2]);
+        Vector3 x;
+        long long os = 0;
+        EXPECT_TRUE(Matrix3::solveByLDL(L, d, b, x, os));
+        EXPECT_EQ(os, 9);
+        EXPECT_LT(d11::maxVecErr(x, truths[k][0], truths[k][1], truths[k][2]), 1e-12);
+
+        long long osLU = 0;
+        Vector3 byLU = Matrix3::solveByLU(Lu, Uu, b, osLU);
+        EXPECT_LT(d11::maxVecErr(byLU, truths[k][0], truths[k][1], truths[k][2]), 1e-12);
+        std::cout << "D11 rhs " << k << ": x = " << x.x << " " << x.y << " " << x.z
+            << "  ops = " << os << std::endl;
+    }
+    EXPECT_EQ(ops, 11);
+}
+
+// 第三题：Day10 挡住的不定矩阵今天能拆开；不对称仍然 0 次乘除就被挡住。
+TEST(Day11LDL, Day10RejectedCasesNowHandledOrReported) {
+    Matrix3 bad = d11::makeMatrix(1.0, 2.0, 2.0, 2.0, 1.0, 2.0, 2.0, 2.0, 1.0);
+    EXPECT_FALSE(Matrix3::isPositiveDefiniteByMinors(bad));
+    Matrix3 L;
+    double d[3] = { 0.0, 0.0, 0.0 };
+    long long ops = 0;
+    EXPECT_TRUE(Matrix3::ldlDecompose(bad, L, d, ops));
+    EXPECT_DOUBLE_EQ(d[0], 1.0);
+    EXPECT_DOUBLE_EQ(d[1], -3.0);
+    EXPECT_NEAR(d[2], -5.0 / 3.0, 1e-12);
+    EXPECT_NEAR(d11::detFromD(d), 5.0, 1e-12);
+    EXPECT_LT(d11::maxMatErr(d11::reconstruct(L, d), bad), 1e-12);
+    int neg = -1, zero = -1;
+    Matrix3::diagonalSigns(d, neg, zero);
+    EXPECT_EQ(neg, 2);
+    EXPECT_EQ(zero, 0);
+
+    Matrix3 ns = d11::makeMatrix(4.0, 7.0, 4.0, 6.0, 18.0, 18.0, 4.0, 18.0, 24.0);
+    Matrix3 Lns;
+    double dns[3] = { 0.0, 0.0, 0.0 };
+    long long opsNs = 0;
+    EXPECT_FALSE(Matrix3::ldlDecompose(ns, Lns, dns, opsNs));
+    EXPECT_EQ(opsNs, 0);
+    EXPECT_TRUE(d11::isAllZero(Lns));
+    std::cout << "D11 day10-bad: d = " << d[0] << " " << d[1] << " " << d[2]
+        << "  det = " << d11::detFromD(d) << std::endl;
+}
+
+// 第四题：两种半正定。零在最后一列分解成功但求解必须报出；零在中间分解当场报算不动。
+TEST(Day11LDL, ZeroDiagonalIsReportedNotDivided) {
+    Matrix3 A1 = d11::makeMatrix(4.0, 8.0, 12.0, 8.0, 25.0, 60.0, 12.0, 60.0, 180.0);
+    Matrix3 L1;
+    double d1[3] = { 0.0, 0.0, 0.0 };
+    long long ops1 = 0;
+    EXPECT_TRUE(Matrix3::ldlDecompose(A1, L1, d1, ops1));
+    EXPECT_EQ(ops1, 11);
+    EXPECT_DOUBLE_EQ(A1.determinant(), 0.0);
+    EXPECT_DOUBLE_EQ(d11::detFromD(d1), 0.0);
+    int neg = -1, zero = -1;
+    Matrix3::diagonalSigns(d1, neg, zero);
+    EXPECT_EQ(neg, 0);
+    EXPECT_EQ(zero, 1);
+    // 这里只给一个右端占位：D 里有零时求解会在用到它之前就返回 false，b 的具体数值不影响结果。
+    Vector3 b1 = Vector3(1.0, 2.0, 3.0);
+    Vector3 x1;
+    long long os1 = 0;
+    EXPECT_FALSE(Matrix3::solveByLDL(L1, d1, b1, x1, os1));
+    EXPECT_EQ(os1, 0);
+    EXPECT_DOUBLE_EQ(x1.x, 0.0);
+    EXPECT_DOUBLE_EQ(x1.y, 0.0);
+    EXPECT_DOUBLE_EQ(x1.z, 0.0);
+
+    Matrix3 A2 = d11::makeMatrix(4.0, 8.0, 12.0, 8.0, 16.0, 24.0, 12.0, 24.0, 41.0);
+    Matrix3 L2;
+    double d2[3] = { 0.0, 0.0, 0.0 };
+    long long ops2 = 0;
+    EXPECT_FALSE(Matrix3::ldlDecompose(A2, L2, d2, ops2));
+    EXPECT_EQ(ops2, 4);
+    EXPECT_TRUE(d11::isAllZero(L2));
+    EXPECT_DOUBLE_EQ(d2[0], 0.0);
+    EXPECT_DOUBLE_EQ(d2[1], 0.0);
+    EXPECT_DOUBLE_EQ(d2[2], 0.0);
+    std::cout << "D11 half: last-zero ops = " << ops1
+        << "  middle-zero ops = " << ops2 << std::endl;
+}
+
+// 第五题：把「去掉开方」计成整数。同一个正定矩阵，Cholesky 与今天的分解、求解对照。
+TEST(Day11LDL, NoSqrtAndOperationCount) {
+    Matrix3 A = d10::exampleA();
+    Matrix3 Lc;
+    long long opsC = 0;
+    ASSERT_TRUE(Matrix3::choleskyDecompose(A, Lc, opsC));
+    Matrix3 L;
+    double d[3] = { 0.0, 0.0, 0.0 };
+    long long opsL = 0;
+    ASSERT_TRUE(Matrix3::ldlDecompose(A, L, d, opsL));
+    EXPECT_EQ(opsC, 7);
+    EXPECT_EQ(opsL, 11);
+    EXPECT_DOUBLE_EQ(d[0], 4.0);
+    EXPECT_DOUBLE_EQ(d[1], 9.0);
+    EXPECT_DOUBLE_EQ(d[2], 4.0);
+    EXPECT_LT(d11::maxMatErr(d11::reconstruct(L, d), A), 1e-12);
+
+    Vector3 b = d10::rightHandFor(1.0, 2.0, 3.0);
+    Vector3 x;
+    long long os = 0;
+    EXPECT_TRUE(Matrix3::solveByLDL(L, d, b, x, os));
+    EXPECT_EQ(os, 9);
+    long long osC = 0;
+    Vector3 byCh = Matrix3::solveByCholesky(Lc, b, osC);
+    EXPECT_EQ(osC, 12);
+    EXPECT_LT(d11::maxVecErr(x, 1.0, 2.0, 3.0), 1e-12);
+    EXPECT_LT(d11::maxVecErr(x, byCh.x, byCh.y, byCh.z), 1e-12);
+    std::cout << "D11 cost: chol factor = " << opsC << " + 3 sqrt, ldl factor = " << opsL
+        << " + 0 sqrt, solve = " << os << " vs " << osC << std::endl;
+}

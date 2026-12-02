@@ -101,6 +101,16 @@ public:
     // 用拆好的 L 解一个右端：先顺着解 L*y=b，再把 L 转置当上三角倒着解，ops 累计乘除。
     static Vector3 solveByCholesky(const Matrix3& L, const Vector3& b, long long& ops);
 
+
+    // 不开方分解：把对称矩阵拆成 a = L * D * L 的转置，L 对角全为 1，D 是对角数组；算不动返回 false 并把 L 与 d 清零，ops 累计乘除。
+    static bool ldlDecompose(const Matrix3& a, Matrix3& L, double d[3], long long& ops);
+
+    // 用拆好的 L 和 D 解一个右端：先解 L*y=b，再解 D*z=y，最后解 L 转置*x=z；D 里有零就明确返回 false 并把 x 清零。
+    static bool solveByLDL(const Matrix3& L, const double d[3], const Vector3& b, Vector3& x, long long& ops);
+
+    // 数出 D 里负数和零的个数：负数个数是负惯性指数，零的个数说明矩阵秩亏多少。
+    static void diagonalSigns(const double d[3], int& negative, int& zero);
+
 };
 
 //欧拉角

@@ -546,3 +546,103 @@ Vector3 Matrix3::solveByCholesky(const Matrix3& L, const Vector3& b, long long& 
     Matrix3 Lt = L.transpose();
     return backSubstitute(Lt, y, ops);
 }
+
+
+// 不开方分解：把对称矩阵拆成 a = L * D * L 的转置，L 对角全为 1，D 是对角数组；算不动返回 false 并把 L 与 d 清零，ops 累计乘除。
+bool Matrix3::ldlDecompose(const Matrix3& a, Matrix3& L, double d[3], long long& ops) {
+    // 先把 L 和 d 全清零；失败时也交回一份干净结果，不留下半截矩阵。
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) L.m[i][j] = 0.0;
+        d[i] = 0.0;
+    }
+
+    // 第一道：不对称就不可能是 L D L 的转置，直接挡住，一次乘除都不做。
+    if (!isSymmetric(a, 1e-12)) return false;
+
+    // 过了对称这关才把 L 的对角设成 1：Doolittle 式单位下三角，是分解的定义，不是初始状态。
+    for (int i = 0; i < 3; ++i) L.m[i][i] = 1.0;
+
+    // 逐列推进：第 k 步先算 d[k]，再用 d[k] 当除数算 L 的第 k 列。
+    for (int k = 0; k < 3; ++k) {
+        double s = a.m[k][k];
+        for (int m = 0; m < k; ++m) {
+            double t = L.m[k][m] * d[m];
+            ++ops;
+            s = s - t * L.m[k][m];
+            ++ops;
+        }
+        d[k] = s;
+
+        // 第二道：d 为零且后面还要拿它做除数，就明确报算不动，不硬除出非数。
+        if (std::fabs(d[k]) <= 1e-12 && k < 2) {
+            for (int i = 0; i < 3; ++i) {
+                for (int j = 0; j < 3; ++j) L.m[i][j] = 0.0;
+                d[i] = 0.0;
+            }
+            return false;
+        }
+
+        for (int i = k + 1; i < 3; ++i) {
+            double u = a.m[i][k];
+            for (int m = 0; m < k; ++m) {
+                double t = L.m[i][m] * d[m];
+                ++ops;
+                u = u - t * L.m[k][m];
+                ++ops;
+            }
+            L.m[i][k] = u / d[k];
+            ++ops;
+        }
+    }
+    return true;
+}
+
+// 用拆好的 L 和 D 解一个右端：先解 L*y=b，再解 D*z=y，最后解 L 转置*x=z；D 里有零就明确返回 false 并把 x 清零。
+bool Matrix3::solveByLDL(const Matrix3& L, const double d[3], const Vector3& b, Vector3& x, long long& ops) {
+    x = Vector3(0.0, 0.0, 0.0);
+
+    // 第三道：D 的对角有零，解 D*z=y 要除零，明确报出，不算出非数；ops 一次都没加。
+    for (int i = 0; i < 3; ++i)
+        if (std::fabs(d[i]) <= 1e-12) return false;
+
+    double y[3] = { b.x, b.y, b.z };
+    // L 的对角全是 1，顺着解时不用除；每减一项记一次乘。
+    for (int i = 0; i < 3; ++i) {
+        double s = y[i];
+        for (int j = 0; j < i; ++j) {
+            s = s - L.m[i][j] * y[j];
+            ++ops;
+        }
+        y[i] = s;
+    }
+
+    // 只有这一步要除：D 的对角 4、负 3、5 都不是 1，三笔都是真需要的。
+    double z[3];
+    for (int i = 0; i < 3; ++i) {
+        z[i] = y[i] / d[i];
+        ++ops;
+    }
+
+    // L 的转置对角也是 1，倒着解时同样不用除。
+    double r[3] = { 0.0, 0.0, 0.0 };
+    for (int i = 2; i >= 0; --i) {
+        double s = z[i];
+        for (int j = i + 1; j < 3; ++j) {
+            s = s - L.m[j][i] * r[j];
+            ++ops;
+        }
+        r[i] = s;
+    }
+    x = Vector3(r[0], r[1], r[2]);
+    return true;
+}
+
+// 数出 D 里负数和零的个数：负数个数是负惯性指数，零的个数说明矩阵秩亏多少。
+void Matrix3::diagonalSigns(const double d[3], int& negative, int& zero) {
+    negative = 0;
+    zero = 0;
+    for (int i = 0; i < 3; ++i) {
+        if (d[i] < -1e-12) ++negative;
+        if (std::fabs(d[i]) <= 1e-12) ++zero;
+    }
+}
