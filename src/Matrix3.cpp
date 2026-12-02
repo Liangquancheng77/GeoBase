@@ -420,3 +420,70 @@ Vector3 Matrix3::gaussPartialPivot(const Matrix3& a, const Vector3& b) {
     }
     return Vector3(x[0], x[1], x[2]);
 }
+
+
+// 把矩阵拆成 L（对角全是 1 的下三角）和 U（上三角），使 a = L*U；ops 累计这次用了多少次乘除。
+void Matrix3::luDecompose(const Matrix3& a, Matrix3& L, Matrix3& U, long long& ops) {
+    L.setIdentity();
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) U.m[i][j] = 0.0;
+
+    // 逐列推进：第 k 步先算 U 的第 k 行，再算 L 的第 k 列。
+    for (int k = 0; k < 3; ++k) {
+        for (int j = k; j < 3; ++j) {
+            double s = a.m[k][j];
+            for (int m = 0; m < k; ++m) {
+                s = s - L.m[k][m] * U.m[m][j];
+                ++ops;
+            }
+            U.m[k][j] = s;
+        }
+        for (int i = k + 1; i < 3; ++i) {
+            double s = a.m[i][k];
+            for (int m = 0; m < k; ++m) {
+                s = s - L.m[i][m] * U.m[m][k];
+                ++ops;
+            }
+            L.m[i][k] = s / U.m[k][k];
+            ++ops;
+        }
+    }
+}
+
+// 顺着解 L*y = b：L 是下三角，从上往下逐个把 y 算出来；ops 累计乘除次数。
+Vector3 Matrix3::forwardSubstitute(const Matrix3& L, const Vector3& b, long long& ops) {
+    double rhs[3] = { b.x, b.y, b.z };
+    double y[3] = { 0.0, 0.0, 0.0 };
+    for (int i = 0; i < 3; ++i) {
+        double s = rhs[i];
+        for (int j = 0; j < i; ++j) {
+            s = s - L.m[i][j] * y[j];
+            ++ops;
+        }
+        y[i] = s / L.m[i][i];
+        ++ops;
+    }
+    return Vector3(y[0], y[1], y[2]);
+}
+
+// 倒着解 U*x = y：U 是上三角，从下往上逐个把 x 算出来；ops 累计乘除次数。
+Vector3 Matrix3::backSubstitute(const Matrix3& U, const Vector3& y, long long& ops) {
+    double rhs[3] = { y.x, y.y, y.z };
+    double x[3] = { 0.0, 0.0, 0.0 };
+    for (int i = 2; i >= 0; --i) {
+        double s = rhs[i];
+        for (int j = i + 1; j < 3; ++j) {
+            s = s - U.m[i][j] * x[j];
+            ++ops;
+        }
+        x[i] = s / U.m[i][i];
+        ++ops;
+    }
+    return Vector3(x[0], x[1], x[2]);
+}
+
+// 用拆好的 L、U 解一个右端：先顺着解再倒着解；分解只需做一次，ops 累计本次求解的乘除。
+Vector3 Matrix3::solveByLU(const Matrix3& L, const Matrix3& U, const Vector3& b, long long& ops) {
+    Vector3 y = forwardSubstitute(L, b, ops);
+    return backSubstitute(U, y, ops);
+}

@@ -75,6 +75,19 @@ public:
     // 部分选主元的高斯消元：每步先在当前列往下找绝对值最大的那行换上来。
     static Vector3 gaussPartialPivot(const Matrix3& a, const Vector3& b);
 
+
+    // 把矩阵拆成 L（对角全是 1 的下三角）和 U（上三角），使 a = L*U；ops 累计这次用了多少次乘除。
+    static void luDecompose(const Matrix3& a, Matrix3& L, Matrix3& U, long long& ops);
+
+    // 顺着解 L*y = b：L 是下三角，从上往下逐个把 y 算出来；ops 累计乘除次数。
+    static Vector3 forwardSubstitute(const Matrix3& L, const Vector3& b, long long& ops);
+
+    // 倒着解 U*x = y：U 是上三角，从下往上逐个把 x 算出来；ops 累计乘除次数。
+    static Vector3 backSubstitute(const Matrix3& U, const Vector3& y, long long& ops);
+
+    // 用拆好的 L、U 解一个右端：先顺着解再倒着解；分解只需做一次，ops 累计本次求解的乘除。
+    static Vector3 solveByLU(const Matrix3& L, const Matrix3& U, const Vector3& b, long long& ops);
+
 };
 
 //欧拉角

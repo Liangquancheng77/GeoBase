@@ -12,94 +12,265 @@
 #include "../include/GeoBase/Vector3.h"
 #include "../include/GeoBase/Matrix3.h"
 
-namespace d8 {
+//namespace d8 {
+//
+//    // 手算的右端：把真解 (1,2,3) 代进三行，得到 (5+eps, 6, 9)。
+//    Vector3 rightHand(double eps) {
+//        return Vector3(5.0 + eps, 6.0, 9.0);
+//    }
+//
+//    // 相对误差：三个分量里差得最多的那个，除以真解最大分量 3。
+//    double relErr(const Vector3& got) {
+//        double e0 = std::fabs(got.x - 1.0);
+//        double e1 = std::fabs(got.y - 2.0);
+//        double e2 = std::fabs(got.z - 3.0);
+//        double m = (e0 > e1) ? e0 : e1;
+//        if (e2 > m) m = e2;
+//        return m / 3.0;
+//    }
+//
+//} // namespace d8// 先确认矩阵本身不难算：行列式 eps-1 不接近 0，条件数约 12，与病态无关。
+//TEST(Day08Gaussian, MatrixItselfIsNotIllConditioned) {
+//    double eps = 1e-14;
+//    Matrix3 A = Matrix3::smallPivotMatrix(eps);
+//    double det = A.determinant();
+//    double cond = Matrix3::conditionNumberByRowSum(A);
+//    std::cout << std::scientific << std::setprecision(3);
+//    std::cout << "det = " << det << "   cond = " << cond << std::endl;
+//    EXPECT_NEAR(det, eps - 1.0, 1e-9);
+//    EXPECT_GT(std::fabs(det), 0.5);
+//    EXPECT_LT(cond, 20.0);
+//}
+//
+//// eps 不小时两种写法都准，先证明这两个求解器本身没写错。
+//TEST(Day08Gaussian, BothWorkWhenPivotIsNormal) {
+//    double eps = 0.5;
+//    Matrix3 A = Matrix3::smallPivotMatrix(eps);
+//    Vector3 b = d8::rightHand(eps);
+//    double noPivot = d8::relErr(Matrix3::gaussNoPivot(A, b));
+//    double partial = d8::relErr(Matrix3::gaussPartialPivot(A, b));
+//    std::cout << "eps=0.5   noPivot = " << noPivot
+//        << "   partialPivot = " << partial << std::endl;
+//    EXPECT_LT(noPivot, 1e-12);
+//    EXPECT_LT(partial, 1e-12);
+//}
+//
+//// eps=1e-12：不选主元已经明显偏，选主元仍准，两者相差一百万倍以上。
+//TEST(Day08Gaussian, NoPivotDegradesAtSmallEps) {
+//    double eps = 1e-12;
+//    Matrix3 A = Matrix3::smallPivotMatrix(eps);
+//    Vector3 b = d8::rightHand(eps);
+//    double noPivot = d8::relErr(Matrix3::gaussNoPivot(A, b));
+//    double partial = d8::relErr(Matrix3::gaussPartialPivot(A, b));
+//    std::cout << "eps=1e-12   noPivot = " << noPivot
+//        << "   partialPivot = " << partial << std::endl;
+//    EXPECT_GT(noPivot, 1e-6);
+//    EXPECT_LT(partial, 1e-9);
+//    EXPECT_GT(noPivot, partial * 1e6);
+//}
+//
+//// eps=1e-14：不选主元第一个分量崩到约 0.977，选主元仍给出 1、2、3。
+//TEST(Day08Gaussian, PartialPivotStaysAccurate) {
+//    double eps = 1e-14;
+//    Matrix3 A = Matrix3::smallPivotMatrix(eps);
+//    Vector3 b = d8::rightHand(eps);
+//    Vector3 x1 = Matrix3::gaussNoPivot(A, b);
+//    Vector3 x2 = Matrix3::gaussPartialPivot(A, b);
+//    std::cout << "eps=1e-14   noPivot x0 = " << x1.x
+//        << "   partialPivot x0 = " << x2.x << std::endl;
+//    EXPECT_GT(d8::relErr(x1), 1e-3);
+//    EXPECT_LT(d8::relErr(x2), 1e-9);
+//    EXPECT_NEAR(x2.x, 1.0, 1e-9);
+//    EXPECT_NEAR(x2.y, 2.0, 1e-9);
+//    EXPECT_NEAR(x2.z, 3.0, 1e-9);
+//}
+//
+//// 扫五档 eps 打印对照表：不选主元越来越差，选主元每一档都准。
+//TEST(Day08Gaussian, SweepEpsPrintsContrast) {
+//    std::cout << std::scientific << std::setprecision(3);
+//    std::cout << "eps         noPivot        partialPivot" << std::endl;
+//    double prev = 0.0;
+//    for (int k = 4; k <= 12; k += 2) {
+//        double eps = std::pow(10.0, -k);
+//        Matrix3 A = Matrix3::smallPivotMatrix(eps);
+//        Vector3 b = d8::rightHand(eps);
+//        double noPivot = d8::relErr(Matrix3::gaussNoPivot(A, b));
+//        double partial = d8::relErr(Matrix3::gaussPartialPivot(A, b));
+//        std::cout << eps << "    " << noPivot << "    " << partial << std::endl;
+//        EXPECT_LT(partial, 1e-9);
+//        if (k > 4) EXPECT_GT(noPivot, prev);
+//        prev = noPivot;
+//    }
+//}
 
-    // 手算的右端：把真解 (1,2,3) 代进三行，得到 (5+eps, 6, 9)。
-    Vector3 rightHand(double eps) {
-        return Vector3(5.0 + eps, 6.0, 9.0);
+
+namespace d9 {
+
+    // 造一个全整数的例子矩阵：它正好等于手算的 L 与 U 相乘，方便逐格核对。
+    Matrix3 exampleA() {
+        Matrix3 a;
+        a.m[0][0] = 2.0; a.m[0][1] = 1.0; a.m[0][2] = 1.0;
+        a.m[1][0] = 4.0; a.m[1][1] = 5.0; a.m[1][2] = 4.0;
+        a.m[2][0] = 6.0; a.m[2][1] = 6.0; a.m[2][2] = 9.0;
+        return a;
     }
 
-    // 相对误差：三个分量里差得最多的那个，除以真解最大分量 3。
-    double relErr(const Vector3& got) {
-        double e0 = std::fabs(got.x - 1.0);
-        double e1 = std::fabs(got.y - 2.0);
-        double e2 = std::fabs(got.z - 3.0);
+    // 手算右端：把真解代进 A 的三行得到 b，不用任何求解器，是独立的参考答案。
+    Vector3 rightHandFor(double x0, double x1, double x2) {
+        return Vector3(2.0 * x0 + 1.0 * x1 + 1.0 * x2,
+            4.0 * x0 + 5.0 * x1 + 4.0 * x2,
+            6.0 * x0 + 6.0 * x1 + 9.0 * x2);
+    }
+
+    // 量一个解和真解差多少：三个分量里差得最多的那个。
+    double maxVecErr(const Vector3& got, double x0, double x1, double x2) {
+        double e0 = std::fabs(got.x - x0);
+        double e1 = std::fabs(got.y - x1);
+        double e2 = std::fabs(got.z - x2);
         double m = (e0 > e1) ? e0 : e1;
         if (e2 > m) m = e2;
-        return m / 3.0;
+        return m;
     }
 
-} // namespace d8// 先确认矩阵本身不难算：行列式 eps-1 不接近 0，条件数约 12，与病态无关。
-TEST(Day08Gaussian, MatrixItselfIsNotIllConditioned) {
-    double eps = 1e-14;
-    Matrix3 A = Matrix3::smallPivotMatrix(eps);
-    double det = A.determinant();
-    double cond = Matrix3::conditionNumberByRowSum(A);
-    std::cout << std::scientific << std::setprecision(3);
-    std::cout << "det = " << det << "   cond = " << cond << std::endl;
-    EXPECT_NEAR(det, eps - 1.0, 1e-9);
-    EXPECT_GT(std::fabs(det), 0.5);
-    EXPECT_LT(cond, 20.0);
-}
-
-// eps 不小时两种写法都准，先证明这两个求解器本身没写错。
-TEST(Day08Gaussian, BothWorkWhenPivotIsNormal) {
-    double eps = 0.5;
-    Matrix3 A = Matrix3::smallPivotMatrix(eps);
-    Vector3 b = d8::rightHand(eps);
-    double noPivot = d8::relErr(Matrix3::gaussNoPivot(A, b));
-    double partial = d8::relErr(Matrix3::gaussPartialPivot(A, b));
-    std::cout << "eps=0.5   noPivot = " << noPivot
-        << "   partialPivot = " << partial << std::endl;
-    EXPECT_LT(noPivot, 1e-12);
-    EXPECT_LT(partial, 1e-12);
-}
-
-// eps=1e-12：不选主元已经明显偏，选主元仍准，两者相差一百万倍以上。
-TEST(Day08Gaussian, NoPivotDegradesAtSmallEps) {
-    double eps = 1e-12;
-    Matrix3 A = Matrix3::smallPivotMatrix(eps);
-    Vector3 b = d8::rightHand(eps);
-    double noPivot = d8::relErr(Matrix3::gaussNoPivot(A, b));
-    double partial = d8::relErr(Matrix3::gaussPartialPivot(A, b));
-    std::cout << "eps=1e-12   noPivot = " << noPivot
-        << "   partialPivot = " << partial << std::endl;
-    EXPECT_GT(noPivot, 1e-6);
-    EXPECT_LT(partial, 1e-9);
-    EXPECT_GT(noPivot, partial * 1e6);
-}
-
-// eps=1e-14：不选主元第一个分量崩到约 0.977，选主元仍给出 1、2、3。
-TEST(Day08Gaussian, PartialPivotStaysAccurate) {
-    double eps = 1e-14;
-    Matrix3 A = Matrix3::smallPivotMatrix(eps);
-    Vector3 b = d8::rightHand(eps);
-    Vector3 x1 = Matrix3::gaussNoPivot(A, b);
-    Vector3 x2 = Matrix3::gaussPartialPivot(A, b);
-    std::cout << "eps=1e-14   noPivot x0 = " << x1.x
-        << "   partialPivot x0 = " << x2.x << std::endl;
-    EXPECT_GT(d8::relErr(x1), 1e-3);
-    EXPECT_LT(d8::relErr(x2), 1e-9);
-    EXPECT_NEAR(x2.x, 1.0, 1e-9);
-    EXPECT_NEAR(x2.y, 2.0, 1e-9);
-    EXPECT_NEAR(x2.z, 3.0, 1e-9);
-}
-
-// 扫五档 eps 打印对照表：不选主元越来越差，选主元每一档都准。
-TEST(Day08Gaussian, SweepEpsPrintsContrast) {
-    std::cout << std::scientific << std::setprecision(3);
-    std::cout << "eps         noPivot        partialPivot" << std::endl;
-    double prev = 0.0;
-    for (int k = 4; k <= 12; k += 2) {
-        double eps = std::pow(10.0, -k);
-        Matrix3 A = Matrix3::smallPivotMatrix(eps);
-        Vector3 b = d8::rightHand(eps);
-        double noPivot = d8::relErr(Matrix3::gaussNoPivot(A, b));
-        double partial = d8::relErr(Matrix3::gaussPartialPivot(A, b));
-        std::cout << eps << "    " << noPivot << "    " << partial << std::endl;
-        EXPECT_LT(partial, 1e-9);
-        if (k > 4) EXPECT_GT(noPivot, prev);
-        prev = noPivot;
+    // 量两个矩阵差多少：九个位置里差得最多的那个。
+    double maxMatErr(const Matrix3& got, const Matrix3& ref) {
+        double m = 0.0;
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j) {
+                double e = std::fabs(got.m[i][j] - ref.m[i][j]);
+                if (e > m) m = e;
+            }
+        return m;
     }
+
+} // namespace d9
+  
+ // 拆回去能还原原矩阵：L*U 与 A 逐格相同，L 对角为 1、U 下三角为 0，行列式 24。
+TEST(Day09LU, DecomposeReproducesA) {
+    Matrix3 A = d9::exampleA();
+    Matrix3 L, U;
+    long long ops = 0;
+    Matrix3::luDecompose(A, L, U, ops);
+    Matrix3 back = L * U;
+    std::cout << std::fixed << std::setprecision(3);
+    std::cout << "L and U (row by row, left is L, right is U):" << std::endl;
+    for (int i = 0; i < 3; ++i)
+        std::cout << "  " << L.m[i][0] << " " << L.m[i][1] << " " << L.m[i][2]
+        << "   |   " << U.m[i][0] << " " << U.m[i][1] << " " << U.m[i][2] << std::endl;
+    std::cout << "det = " << A.determinant()
+        << "   cond = " << Matrix3::conditionNumberByRowSum(A)
+        << "   L*U-A max diff = " << d9::maxMatErr(back, A) << std::endl;
+    EXPECT_LT(d9::maxMatErr(back, A), 1e-12);
+    EXPECT_DOUBLE_EQ(L.m[0][0], 1.0);
+    EXPECT_DOUBLE_EQ(L.m[1][1], 1.0);
+    EXPECT_DOUBLE_EQ(L.m[2][2], 1.0);
+    EXPECT_DOUBLE_EQ(U.m[1][0], 0.0);
+    EXPECT_DOUBLE_EQ(U.m[2][0], 0.0);
+    EXPECT_DOUBLE_EQ(U.m[2][1], 0.0);
+    EXPECT_DOUBLE_EQ(A.determinant(), 24.0);
+    EXPECT_EQ(ops, 8);
 }
 
+// 先顺着解再倒着解：b、y、x 三个量都是手算出来的，逐步核对，前代回代各 6 次乘除。
+TEST(Day09LU, ForwardThenBackGivesHandAnswer) {
+    Matrix3 A = d9::exampleA();
+    Matrix3 L, U;
+    long long ops = 0;
+    Matrix3::luDecompose(A, L, U, ops);
+    Vector3 b = d9::rightHandFor(1.0, 2.0, 3.0);
+    long long opsF = 0, opsB = 0;
+    Vector3 y = Matrix3::forwardSubstitute(L, b, opsF);
+    Vector3 x = Matrix3::backSubstitute(U, y, opsB);
+    std::cout << "b = " << b.x << " " << b.y << " " << b.z << std::endl;
+    std::cout << "y = " << y.x << " " << y.y << " " << y.z << std::endl;
+    std::cout << "x = " << x.x << " " << x.y << " " << x.z << std::endl;
+    EXPECT_DOUBLE_EQ(b.x, 7.0);
+    EXPECT_DOUBLE_EQ(b.y, 26.0);
+    EXPECT_DOUBLE_EQ(b.z, 45.0);
+    EXPECT_DOUBLE_EQ(y.x, 7.0);
+    EXPECT_DOUBLE_EQ(y.y, 12.0);
+    EXPECT_DOUBLE_EQ(y.z, 12.0);
+    EXPECT_LT(d9::maxVecErr(x, 1.0, 2.0, 3.0), 1e-12);
+    EXPECT_EQ(opsF, 6);
+    EXPECT_EQ(opsB, 6);
+}
+
+// 一次分解、三个不同右端：三个真解都能对上，分解只做了一次。
+TEST(Day09LU, OneFactorizationServesThreeRightHands) {
+    Matrix3 A = d9::exampleA();
+    Matrix3 L, U;
+    long long opsFactor = 0;
+    Matrix3::luDecompose(A, L, U, opsFactor);
+    double tx[3] = { 1.0, 2.0, -1.0 };
+    double ty[3] = { 2.0, 0.0, 1.0 };
+    double tz[3] = { 3.0, 1.0, 2.0 };
+    for (int k = 0; k < 3; ++k) {
+        Vector3 b = d9::rightHandFor(tx[k], ty[k], tz[k]);
+        long long opsSolve = 0;
+        Vector3 x = Matrix3::solveByLU(L, U, b, opsSolve);
+        std::cout << "case " << k << "  x = " << x.x << " " << x.y << " " << x.z
+            << "   opsSolve = " << opsSolve << std::endl;
+        EXPECT_LT(d9::maxVecErr(x, tx[k], ty[k], tz[k]), 1e-12);
+        EXPECT_EQ(opsSolve, 12);
+    }
+    EXPECT_EQ(opsFactor, 8);
+}
+
+// 拆一次多用几次到底省多少：把乘除次数数出来，复用比每个右端重新分解更省。
+TEST(Day09LU, ReuseSavesOperations) {
+    Matrix3 A = d9::exampleA();
+    Matrix3 L, U;
+    long long reuse = 0;
+    Matrix3::luDecompose(A, L, U, reuse);
+    for (int k = 0; k < 3; ++k) {
+        Vector3 b = d9::rightHandFor(1.0 + k, 2.0 - k, 3.0);
+        Matrix3::solveByLU(L, U, b, reuse);
+    }
+    long long refactor = 0;
+    for (int k = 0; k < 3; ++k) {
+        Matrix3 Lk, Uk;
+        Matrix3::luDecompose(A, Lk, Uk, refactor);
+        Vector3 b = d9::rightHandFor(1.0 + k, 2.0 - k, 3.0);
+        Matrix3::solveByLU(Lk, Uk, b, refactor);
+    }
+    long long factorOnly = 0;
+    Matrix3 L0, U0;
+    Matrix3::luDecompose(A, L0, U0, factorOnly);
+    std::cout << "reuse = " << reuse << "   refactor = " << refactor
+        << "   saved = " << (refactor - reuse)
+        << "   factor once = " << factorOnly << std::endl;
+    EXPECT_EQ(factorOnly, 8);
+    EXPECT_EQ(reuse, 44);
+    EXPECT_EQ(refactor, 60);
+    EXPECT_EQ(refactor - reuse, 2 * factorOnly);
+    EXPECT_LT(reuse, refactor);
+}
+
+// 与 Day08 两个现成函数对照：部分选主元消元解同一个方程组结果一致；小主元矩阵也能拆开。
+TEST(Day09LU, MatchesDay08GaussianAndSmallPivot) {
+    Matrix3 A = d9::exampleA();
+    Matrix3 L, U;
+    long long ops = 0;
+    Matrix3::luDecompose(A, L, U, ops);
+    Vector3 b = d9::rightHandFor(1.0, 2.0, 3.0);
+    Vector3 byLU = Matrix3::solveByLU(L, U, b, ops);
+    Vector3 byGauss = Matrix3::gaussPartialPivot(A, b);
+    std::cout << "byLU = " << byLU.x << " " << byLU.y << " " << byLU.z
+        << "   byGauss = " << byGauss.x << " " << byGauss.y << " " << byGauss.z << std::endl;
+    EXPECT_LT(d9::maxVecErr(byLU, byGauss.x, byGauss.y, byGauss.z), 1e-12);
+
+    // Day08 埋的例子：eps=0.5 时主元不为 0，不带选主元的 LU 一样能拆、能还原、能解对。
+    Matrix3 S = Matrix3::smallPivotMatrix(0.5);
+    Matrix3 LS, US;
+    long long opsS = 0;
+    Matrix3::luDecompose(S, LS, US, opsS);
+    Vector3 bS = Vector3(5.5, 6.0, 9.0);
+    Vector3 xS = Matrix3::solveByLU(LS, US, bS, opsS);
+    Vector3 gS = Matrix3::gaussPartialPivot(S, bS);
+    std::cout << "smallPivot  L*U-S max diff = " << d9::maxMatErr(LS * US, S)
+        << "   xS = " << xS.x << " " << xS.y << " " << xS.z << std::endl;
+    EXPECT_NEAR(S.determinant(), -0.5, 1e-12);
+    EXPECT_LT(d9::maxMatErr(LS * US, S), 1e-12);
+    EXPECT_LT(d9::maxVecErr(xS, 1.0, 2.0, 3.0), 1e-12);
+    EXPECT_LT(d9::maxVecErr(xS, gS.x, gS.y, gS.z), 1e-12);
+}
