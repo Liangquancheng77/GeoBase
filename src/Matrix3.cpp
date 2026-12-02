@@ -487,3 +487,62 @@ Vector3 Matrix3::solveByLU(const Matrix3& L, const Matrix3& U, const Vector3& b,
     Vector3 y = forwardSubstitute(L, b, ops);
     return backSubstitute(U, y, ops);
 }
+
+
+// 判断矩阵对不对称：主对角线两边对应位置都相等才算对称。
+bool Matrix3::isSymmetric(const Matrix3& a, double eps) {
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < i; ++j)
+            if (std::fabs(a.m[i][j] - a.m[j][i]) > eps) return false;
+    return true;
+}
+
+// 用三个顺序主子式判断正定：三块行列式全大于零才算好脾气。
+bool Matrix3::isPositiveDefiniteByMinors(const Matrix3& a) {
+    double d1 = a.m[0][0];
+    double d2 = a.m[0][0] * a.m[1][1] - a.m[0][1] * a.m[1][0];
+    double d3 = a.determinant();
+    return d1 > 0.0 && d2 > 0.0 && d3 > 0.0;
+}
+
+// 开方分解：把对称正定矩阵拆成 a = L * L 的转置；不够格返回 false 并把 L 清零，ops 累计乘除。
+bool Matrix3::choleskyDecompose(const Matrix3& a, Matrix3& L, long long& ops) {
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) L.m[i][j] = 0.0;
+
+    // 第一道：不对称就不是这类好脾气的矩阵，直接挡住，一次乘除都不做。
+    if (!isSymmetric(a, 1e-12)) return false;
+
+    // 逐列推进：第 j 步先算要开方的数，开方得对角，再算这一列下面的数。
+    for (int j = 0; j < 3; ++j) {
+        double d = a.m[j][j];
+        for (int m = 0; m < j; ++m) {
+            d = d - L.m[j][m] * L.m[j][m];
+            ++ops;
+        }
+        // 第二道：开方参数不大于零说明不正定，挡在开方之前，不硬算出非数。
+        if (d <= 0.0) {
+            for (int i = 0; i < 3; ++i)
+                for (int k = 0; k < 3; ++k) L.m[i][k] = 0.0;
+            return false;
+        }
+        L.m[j][j] = std::sqrt(d);
+        for (int i = j + 1; i < 3; ++i) {
+            double s = a.m[i][j];
+            for (int m = 0; m < j; ++m) {
+                s = s - L.m[i][m] * L.m[j][m];
+                ++ops;
+            }
+            L.m[i][j] = s / L.m[j][j];
+            ++ops;
+        }
+    }
+    return true;
+}
+
+// 用拆好的 L 解一个右端：先顺着解 L*y=b，再把 L 转置当上三角倒着解，ops 累计乘除。
+Vector3 Matrix3::solveByCholesky(const Matrix3& L, const Vector3& b, long long& ops) {
+    Vector3 y = forwardSubstitute(L, b, ops);
+    Matrix3 Lt = L.transpose();
+    return backSubstitute(Lt, y, ops);
+}

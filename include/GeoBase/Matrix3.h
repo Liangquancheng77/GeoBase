@@ -88,6 +88,19 @@ public:
     // 用拆好的 L、U 解一个右端：先顺着解再倒着解；分解只需做一次，ops 累计本次求解的乘除。
     static Vector3 solveByLU(const Matrix3& L, const Matrix3& U, const Vector3& b, long long& ops);
 
+
+    // 判断矩阵对不对称：主对角线两边对应位置都相等才算对称。
+    static bool isSymmetric(const Matrix3& a, double eps);
+
+    // 用三个顺序主子式判断正定：三块行列式全大于零才算好脾气。
+    static bool isPositiveDefiniteByMinors(const Matrix3& a);
+
+    // 开方分解：把对称正定矩阵拆成 a = L * L 的转置；不够格返回 false 并把 L 清零，ops 累计乘除。
+    static bool choleskyDecompose(const Matrix3& a, Matrix3& L, long long& ops);
+
+    // 用拆好的 L 解一个右端：先顺着解 L*y=b，再把 L 转置当上三角倒着解，ops 累计乘除。
+    static Vector3 solveByCholesky(const Matrix3& L, const Vector3& b, long long& ops);
+
 };
 
 //欧拉角
