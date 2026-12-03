@@ -717,3 +717,125 @@ TEST(Day11LDL, NoSqrtAndOperationCount) {
     std::cout << "D11 cost: chol factor = " << opsC << " + 3 sqrt, ldl factor = " << opsL
         << " + 0 sqrt, solve = " << os << " vs " << osC << std::endl;
 }
+
+
+namespace d12 {
+
+    // 造今天的三行：都从 (2,2,2) 出发，只把第 2、第 3 个分量各挪一点点 eps。
+    Matrix3 threeDirections(double eps) {
+        Matrix3 a;
+        a.m[0][0] = 2.0; a.m[0][1] = 2.0;       a.m[0][2] = 2.0;
+        a.m[1][0] = 2.0; a.m[1][1] = 2.0 + eps; a.m[1][2] = 2.0;
+        a.m[2][0] = 2.0; a.m[2][1] = 2.0;       a.m[2][2] = 2.0 + eps;
+        return a;
+    }
+
+    // 手算的精确正交单位方向，当独立尺子：三行两两垂直、每行长度 1。
+    Matrix3 exactBasis() {
+        double r3 = std::sqrt(3.0), r6 = std::sqrt(6.0), r2 = std::sqrt(2.0);
+        Matrix3 q;
+        q.m[0][0] = 1.0 / r3;  q.m[0][1] = 1.0 / r3; q.m[0][2] = 1.0 / r3;
+        q.m[1][0] = -1.0 / r6; q.m[1][1] = 2.0 / r6; q.m[1][2] = -1.0 / r6;
+        q.m[2][0] = -1.0 / r2; q.m[2][1] = 0.0;      q.m[2][2] = 1.0 / r2;
+        return q;
+    }
+
+    // 逐格最大差：两个矩阵对应位置差得最多是多少。
+    double maxMatErr(const Matrix3& a, const Matrix3& b) {
+        double e = 0.0;
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j) {
+                double t = std::fabs(a.m[i][j] - b.m[i][j]);
+                if (t > e) e = t;
+            }
+        return e;
+    }
+
+} // namespace d12// 第一题：方向离得远时，两种掰法都掰得够垂直，结果几乎一样。
+TEST(Day12Gram, BothWorkWhenDirectionsAreFarApart) {
+    Matrix3 A = d12::threeDirections(0.5);
+    long long opsC = 0, opsM = 0;
+    Matrix3 qC = Matrix3::gramSchmidtClassical(A, opsC);
+    Matrix3 qM = Matrix3::gramSchmidtModified(A, opsM);
+    double eC = Matrix3::orthogonalityError(qC);
+    double eM = Matrix3::orthogonalityError(qM);
+    EXPECT_LT(eC, 1e-12);
+    EXPECT_LT(eM, 1e-12);
+    EXPECT_TRUE(qC.isOrthogonal());
+    EXPECT_TRUE(qM.isOrthogonal());
+    EXPECT_LT(d12::maxMatErr(qC, qM), 1e-12);
+    std::cout << "D12 far: cgs = " << eC << "  mgs = " << eM << std::endl;
+}
+
+// 第二题：手算的精确基自己够垂直；修正掰法贴着它，经典掰法偏得明显。
+TEST(Day12Gram, ExactBasisAndModifiedAgree) {
+    Matrix3 Q = d12::exactBasis();
+    EXPECT_LT(Matrix3::orthogonalityError(Q), 1e-15);
+    EXPECT_TRUE(Q.isOrthogonal());
+    Matrix3 A = d12::threeDirections(1e-5);
+    long long opsC = 0, opsM = 0;
+    Matrix3 qC = Matrix3::gramSchmidtClassical(A, opsC);
+    Matrix3 qM = Matrix3::gramSchmidtModified(A, opsM);
+    EXPECT_LT(d12::maxMatErr(qM, Q), 1e-8);
+    EXPECT_GT(d12::maxMatErr(qC, Q), 1e-5);
+    std::cout << "D12 basis: mgs diff = " << d12::maxMatErr(qM, Q)
+        << "  cgs diff = " << d12::maxMatErr(qC, Q) << std::endl;
+}
+
+// 第三题：三个方向几乎重合时，经典掰法明显不够垂直，修正掰法仍然够。
+TEST(Day12Gram, ClassicalLosesOrthogonalityAtSmallEps) {
+    Matrix3 A = d12::threeDirections(1e-5);
+    long long opsC = 0, opsM = 0;
+    Matrix3 qC = Matrix3::gramSchmidtClassical(A, opsC);
+    Matrix3 qM = Matrix3::gramSchmidtModified(A, opsM);
+    double eC = Matrix3::orthogonalityError(qC);
+    double eM = Matrix3::orthogonalityError(qM);
+    EXPECT_GT(eC, 1e-5);
+    EXPECT_LT(eM, 1e-9);
+    EXPECT_GT(eC / eM, 1e4);
+    EXPECT_FALSE(qC.isOrthogonal());
+    EXPECT_TRUE(qM.isOrthogonal());
+    std::cout << "D12 near: cgs = " << eC << "  mgs = " << eM
+        << "  ratio = " << eC / eM << std::endl;
+    std::cout << "D12 q2: cgs = " << qC.m[2][0] << " " << qC.m[2][1] << " " << qC.m[2][2]
+        << "  mgs = " << qM.m[2][0] << " " << qM.m[2][1] << " " << qM.m[2][2] << std::endl;
+}
+
+// 第四题：两种掰法乘除次数一样，都是 36 次；行列式与条件数也一并核对。
+TEST(Day12Gram, OperationCountIsTheSame) {
+    Matrix3 A = d12::threeDirections(1e-5);
+    long long opsC = 0, opsM = 0;
+    Matrix3 qC = Matrix3::gramSchmidtClassical(A, opsC);
+    Matrix3 qM = Matrix3::gramSchmidtModified(A, opsM);
+    EXPECT_EQ(opsC, 36);
+    EXPECT_EQ(opsM, 36);
+    EXPECT_NEAR(A.determinant(), 2e-10, 1e-16);
+    double cond = Matrix3::conditionNumberByRowSum(A);
+    EXPECT_NEAR(cond, 2.4e6, 1e4);
+    std::cout << "D12 cost: cgs ops = " << opsC << " + 3 sqrt, mgs ops = " << opsM
+        << " + 3 sqrt, det = " << A.determinant() << ", cond = " << cond << std::endl;
+}
+
+// 第五题：把 eps 从大到小扫一遍，看两种掰法拉开多少；再用 Day04 的病态矩阵交叉对照。
+TEST(Day12Gram, SweepEpsPrintsContrast) {
+    const double epsList[5] = { 1e-3, 1e-4, 1e-5, 1e-6, 1e-7 };
+    for (int n = 0; n < 5; ++n) {
+        Matrix3 A = d12::threeDirections(epsList[n]);
+        long long opsC = 0, opsM = 0;
+        Matrix3 qC = Matrix3::gramSchmidtClassical(A, opsC);
+        Matrix3 qM = Matrix3::gramSchmidtModified(A, opsM);
+        double eC = Matrix3::orthogonalityError(qC);
+        double eM = Matrix3::orthogonalityError(qM);
+        EXPECT_GT(eC, eM);
+        std::cout << "D12 sweep: eps = " << epsList[n] << "  cgs = " << eC
+            << "  mgs = " << eM << "  ratio = " << eC / eM << std::endl;
+    }
+    Matrix3 A4 = Matrix3::nearlySingular(1e-5);
+    long long o4c = 0, o4m = 0;
+    Matrix3 q4c = Matrix3::gramSchmidtClassical(A4, o4c);
+    Matrix3 q4m = Matrix3::gramSchmidtModified(A4, o4m);
+    double e4c = Matrix3::orthogonalityError(q4c);
+    double e4m = Matrix3::orthogonalityError(q4m);
+    EXPECT_GT(e4c, e4m * 100.0);
+    std::cout << "D12 day04: cgs = " << e4c << "  mgs = " << e4m << std::endl;
+}

@@ -646,3 +646,88 @@ void Matrix3::diagonalSigns(const double d[3], int& negative, int& zero) {
         if (std::fabs(d[i]) <= 1e-12) ++zero;
     }
 }
+
+
+// 经典掰法：投影系数全部用原始那一行算，算完再统一减掉；ops 累计乘除，开方另说。
+Matrix3 Matrix3::gramSchmidtClassical(const Matrix3& a, long long& ops) {
+    Matrix3 q;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) q.m[i][j] = 0.0;
+    for (int j = 0; j < 3; ++j) {
+        double w[3] = { a.m[j][0], a.m[j][1], a.m[j][2] };
+        double r[3] = { 0.0, 0.0, 0.0 };
+        // 先把这一行在每个已掰好方向上的投影系数一次算完，全用原始的 a.m[j]。
+        for (int i = 0; i < j; ++i) {
+            for (int k = 0; k < 3; ++k) {
+                r[i] = r[i] + q.m[i][k] * a.m[j][k];
+                ++ops;
+            }
+        }
+        // 再按这些系数把已掰好的方向一一减掉。
+        for (int i = 0; i < j; ++i) {
+            for (int k = 0; k < 3; ++k) {
+                w[k] = w[k] - r[i] * q.m[i][k];
+                ++ops;
+            }
+        }
+        // 归一化：先算长度平方，再开方，最后三个分量各除一次。
+        double s = 0.0;
+        for (int k = 0; k < 3; ++k) {
+            s = s + w[k] * w[k];
+            ++ops;
+        }
+        double len = std::sqrt(s);
+        for (int k = 0; k < 3; ++k) {
+            q.m[j][k] = w[k] / len;
+            ++ops;
+        }
+    }
+    return q;
+}
+
+// 修正掰法：每减一次就用刚减完的当前行重算投影系数；ops 累计乘除，开方另说。
+Matrix3 Matrix3::gramSchmidtModified(const Matrix3& a, long long& ops) {
+    Matrix3 q;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) q.m[i][j] = 0.0;
+    for (int j = 0; j < 3; ++j) {
+        double w[3] = { a.m[j][0], a.m[j][1], a.m[j][2] };
+        // 逐个方向处理：每处理一个，投影系数都用此刻的 w 重算，减完再算下一个。
+        for (int i = 0; i < j; ++i) {
+            double r = 0.0;
+            for (int k = 0; k < 3; ++k) {
+                r = r + q.m[i][k] * w[k];
+                ++ops;
+            }
+            for (int k = 0; k < 3; ++k) {
+                w[k] = w[k] - r * q.m[i][k];
+                ++ops;
+            }
+        }
+        // 归一化与经典掰法完全一样：3 次乘、1 次开方、3 次除。
+        double s = 0.0;
+        for (int k = 0; k < 3; ++k) {
+            s = s + w[k] * w[k];
+            ++ops;
+        }
+        double len = std::sqrt(s);
+        for (int k = 0; k < 3; ++k) {
+            q.m[j][k] = w[k] / len;
+            ++ops;
+        }
+    }
+    return q;
+}
+
+// 量「还不够垂直」的程度：Q 乘 Q 的转置减单位阵，取绝对值最大的那一格。
+double Matrix3::orthogonalityError(const Matrix3& q) {
+    Matrix3 g = q * q.transpose();
+    double e = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            double t = g.m[i][j] - ((i == j) ? 1.0 : 0.0);
+            if (std::fabs(t) > e) e = std::fabs(t);
+        }
+    }
+    return e;
+}

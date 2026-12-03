@@ -111,6 +111,16 @@ public:
     // 数出 D 里负数和零的个数：负数个数是负惯性指数，零的个数说明矩阵秩亏多少。
     static void diagonalSigns(const double d[3], int& negative, int& zero);
 
+
+    // 经典掰法：每一步的投影系数都用「原来那一行」算，把三行掰成互相垂直的单位方向；ops 累计乘除。
+    static Matrix3 gramSchmidtClassical(const Matrix3& a, long long& ops);
+
+    // 修正掰法：每减一次就用「刚减完的当前行」重算投影系数，把三行掰成互相垂直的单位方向；ops 累计乘除。
+    static Matrix3 gramSchmidtModified(const Matrix3& a, long long& ops);
+
+    // 量「还不够垂直」的程度：Q 乘 Q 的转置减去单位阵后，绝对值最大的那一格。
+    static double orthogonalityError(const Matrix3& q);
+
 };
 
 //欧拉角
