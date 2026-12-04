@@ -731,3 +731,83 @@ double Matrix3::orthogonalityError(const Matrix3& q) {
     }
     return e;
 }
+
+
+
+
+// 造一面镜面反射矩阵：H = I 减 beta 乘 v 乘 v 的转置；H 对称、正交、保持长度。
+Matrix3 Matrix3::householderMirror(const Vector3& v, double beta) {
+    double c[3] = { v.x, v.y, v.z };
+    Matrix3 h;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            h.m[i][j] = ((i == j) ? 1.0 : 0.0) - beta * c[i] * c[j];
+    return h;
+}
+
+// 量上三角下面还剩多少：理想是 0，用来确认该消掉的都消干净了。
+double Matrix3::lowerTriangleResidual(const Matrix3& r) {
+    double e = 0.0;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < i; ++j)
+            if (std::fabs(r.m[i][j]) > e) e = std::fabs(r.m[i][j]);
+    return e;
+}
+
+// 用两面镜子把三行方向消成上三角：q 按行交回正交单位方向，r 是上三角，ops 累计消元里的乘除。
+void Matrix3::householderQR(const Matrix3& a, Matrix3& q, Matrix3& r, long long& ops) {
+    // 先把三行方向摆成三列：这样每一列是一个方向，方便逐列把对角线下面消成 0。
+    Matrix3 w = a.transpose();
+    // bigQ 从单位阵开始，每用一面镜子就右乘一次，最后它的列是正交单位方向。
+    Matrix3 bigQ;
+    // 3 阶只要两面镜子：第 0 列和第 1 列；最后一列下面本来就没有数。
+    for (int k = 0; k < 2; ++k) {
+        // 取第 k 列从第 k 行往下的那一段 x。
+        double x[3] = { 0.0, 0.0, 0.0 };
+        for (int i = k; i < 3; ++i) x[i] = w.m[i][k];
+        // 算这一段长度的平方，再开方得到长度。
+        double s = 0.0;
+        for (int i = k; i < 3; ++i) {
+            s = s + x[i] * x[i];
+            ++ops;
+        }
+        double len = std::sqrt(s);
+        // 取与 x[k] 反号的长度：v[k] 变成两个数相加，躲开相减抵消。
+        double alpha = (x[k] > 0.0) ? -len : len;
+        double v[3] = { 0.0, 0.0, 0.0 };
+        for (int i = k; i < 3; ++i) v[i] = x[i];
+        v[k] = x[k] - alpha;
+        // 算 v 点乘 v，再定出镜子的系数 beta。
+        double vv = 0.0;
+        for (int i = k; i < 3; ++i) {
+            vv = vv + v[i] * v[i];
+            ++ops;
+        }
+        double beta = 2.0 / vv;
+        ++ops;
+        // 把镜子作用到 k 右边的每一列：先算点乘，再整列减掉。
+        for (int j = k + 1; j < 3; ++j) {
+            double dot = 0.0;
+            for (int i = k; i < 3; ++i) {
+                dot = dot + v[i] * w.m[i][j];
+                ++ops;
+            }
+            double t = beta * dot;
+            ++ops;
+            for (int i = k; i < 3; ++i) {
+                w.m[i][j] = w.m[i][j] - t * v[i];
+                ++ops;
+            }
+        }
+        // 第 k 列不用算：H 乘 x 等于 alpha 乘第 k 个单位向量，是镜面反射的定义，直接写结果。
+        for (int i = k; i < 3; ++i)
+            w.m[i][k] = (i == k) ? alpha : 0.0;
+        // 用现成的矩阵乘法把这面镜子累积进 Q；这一步按 Day12 误差尺子的口径不逐笔计 ops。
+        Vector3 vv3 = Vector3(v[0], v[1], v[2]);
+        Matrix3 h = householderMirror(vv3, beta);
+        bigQ = bigQ * h;
+    }
+    r = w;
+    // Q 的列是正交方向；转置一次交回按行排列，和 Day12 的输出同形、能喂同一把尺子。
+    q = bigQ.transpose();
+}

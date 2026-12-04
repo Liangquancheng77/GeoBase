@@ -751,7 +751,9 @@ namespace d12 {
         return e;
     }
 
-} // namespace d12// 第一题：方向离得远时，两种掰法都掰得够垂直，结果几乎一样。
+} // namespace d12
+  
+// 第一题：方向离得远时，两种掰法都掰得够垂直，结果几乎一样。
 TEST(Day12Gram, BothWorkWhenDirectionsAreFarApart) {
     Matrix3 A = d12::threeDirections(0.5);
     long long opsC = 0, opsM = 0;
@@ -838,4 +840,183 @@ TEST(Day12Gram, SweepEpsPrintsContrast) {
     double e4m = Matrix3::orthogonalityError(q4m);
     EXPECT_GT(e4c, e4m * 100.0);
     std::cout << "D12 day04: cgs = " << e4c << "  mgs = " << e4m << std::endl;
+}
+
+
+namespace d13 {
+
+    // 由主例子的第一行造出第一面镜子 H，并把 v、beta、alpha 交回去，供第一题逐项核对。
+    Matrix3 firstMirror(const Matrix3& a, double v[3], double& beta, double& alpha) {
+        double x[3] = { a.m[0][0], a.m[0][1], a.m[0][2] };
+        double s = 0.0;
+        for (int i = 0; i < 3; ++i) s = s + x[i] * x[i];
+        double len = std::sqrt(s);
+        alpha = (x[0] > 0.0) ? -len : len;
+        for (int i = 0; i < 3; ++i) v[i] = x[i];
+        v[0] = x[0] - alpha;
+        double vv = 0.0;
+        for (int i = 0; i < 3; ++i) vv = vv + v[i] * v[i];
+        beta = 2.0 / vv;
+        Vector3 vv3 = Vector3(v[0], v[1], v[2]);
+        return Matrix3::householderMirror(vv3, beta);
+    }
+
+    // 允许整行反号后逐格量差：镜面反射会把方向翻过去，正负不算错，只看方向对不对。
+    double basisErrorAllowSign(const Matrix3& got, const Matrix3& exact) {
+        double e = 0.0;
+        for (int i = 0; i < 3; ++i) {
+            double plus = 0.0, minus = 0.0;
+            for (int j = 0; j < 3; ++j) {
+                double p = std::fabs(got.m[i][j] - exact.m[i][j]);
+                double m = std::fabs(got.m[i][j] + exact.m[i][j]);
+                if (p > plus) plus = p;
+                if (m > minus) minus = m;
+            }
+            double t = (plus < minus) ? plus : minus;
+            if (t > e) e = t;
+        }
+        return e;
+    }
+
+} // namespace d13
+
+//TEST(Day12Gram, BothWorkWhenDirectionsAreFarApart1) {
+//    double arr[3][3];
+//	arr[0][0] = 0.0; arr[0][1] = 3.0;arr[0][2] = 1.0;
+//	arr[1][0] = 0.0; arr[1][1] = 4.0;arr[1][2] = 2.0;
+//	arr[2][0] = 2.0; arr[2][1] = 1.0;arr[2][2] = 2.0;
+//    Matrix3 A = Matrix3(arr);
+//    Matrix3 q;
+//    Matrix3 r;
+//    long long ops = 0;
+//    A.householderQR(A, q, r, ops);
+//    double a = 0.1;
+//}
+
+// 第一题：镜子本身是不是一面真镜子：对称、正交、行列式为负 1、保持长度、把 x 翻到坐标轴上。
+TEST(Day13Householder, MirrorIsOrthogonalAndKeepsLength) {
+    Matrix3 A = d12::threeDirections(1e-5);
+    double v[3] = { 0.0, 0.0, 0.0 };
+    double beta = 0.0, alpha = 0.0;
+    Matrix3 H = d13::firstMirror(A, v, beta, alpha);
+    double x[3] = { A.m[0][0], A.m[0][1], A.m[0][2] };
+
+    // 对称：H 与它的转置逐格相等。
+    Matrix3 Ht = H.transpose();
+    double sym = 0.0;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            if (std::fabs(H.m[i][j] - Ht.m[i][j]) > sym) sym = std::fabs(H.m[i][j] - Ht.m[i][j]);
+    EXPECT_LT(sym, 1e-15);
+
+    // 正交：H 乘 H 的转置减单位阵，最大偏离接近机器精度。
+    Matrix3 HH = H * Ht;
+    double orth = 0.0;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) {
+            double t = std::fabs(HH.m[i][j] - ((i == j) ? 1.0 : 0.0));
+            if (t > orth) orth = t;
+        }
+    EXPECT_LT(orth, 1e-15);
+    EXPECT_NEAR(H.determinant(), -1.0, 1e-12);
+
+    // 保持长度：任意方向 u 被翻过去，长度一点不变。
+    Vector3 u = Vector3(2.0, 3.0, -4.0);
+    Vector3 Hu = H * u;
+    EXPECT_NEAR(Hu.length(), u.length(), 1e-12);
+
+    // 把 x 翻到坐标轴上：第一个分量是 alpha，另外两个是 0。
+    Vector3 xv = Vector3(x[0], x[1], x[2]);
+    Vector3 Hx = H * xv;
+    EXPECT_NEAR(Hx.x, alpha, 1e-12);
+    EXPECT_NEAR(Hx.y, 0.0, 1e-12);
+    EXPECT_NEAR(Hx.z, 0.0, 1e-12);
+    std::cout << "D13 mirror: v = (" << v[0] << "," << v[1] << "," << v[2]
+        << ")  beta = " << beta << "  alpha = " << alpha
+        << "  det = " << H.determinant() << std::endl;
+}
+
+// 第二题：两面镜子确实把该消的消干净，还原关系成立，乘除次数是 31。
+TEST(Day13Householder, QRReproducesTheOriginalMatrix) {
+    Matrix3 A = d12::threeDirections(1e-5);
+    Matrix3 q, r;
+    long long ops = 0;
+    Matrix3::householderQR(A, q, r, ops);
+    EXPECT_EQ(ops, 31);
+    EXPECT_LT(Matrix3::lowerTriangleResidual(r), 1e-12);
+    // q 乘 A 的转置应当等于 r：这是 QR 分解的还原关系。
+    Matrix3 back = q * A.transpose();
+    EXPECT_LT(d12::maxMatErr(back, r), 1e-12);
+    std::cout << "D13 qr: ops = " << ops
+        << "  lower = " << Matrix3::lowerTriangleResidual(r)
+        << "  err = " << Matrix3::orthogonalityError(q)
+        << "  r diag = " << r.m[0][0] << ", " << r.m[1][1] << ", " << r.m[2][2] << std::endl;
+}
+
+// 第三题：同一把尺子量三种方法，这是总计划「和第 12 天的正交性数字摆在一起」的落点。
+TEST(Day13Householder, SameRulerThreeWays) {
+    Matrix3 A = d12::threeDirections(1e-5);
+    long long oC = 0, oM = 0, oH = 0;
+    Matrix3 qC = Matrix3::gramSchmidtClassical(A, oC);
+    Matrix3 qM = Matrix3::gramSchmidtModified(A, oM);
+    Matrix3 q, r;
+    Matrix3::householderQR(A, q, r, oH);
+    double eC = Matrix3::orthogonalityError(qC);
+    double eM = Matrix3::orthogonalityError(qM);
+    double eH = Matrix3::orthogonalityError(q);
+    EXPECT_GT(eC, eM);
+    EXPECT_GT(eM, eH * 1000.0);
+    EXPECT_LT(eH, 1e-14);
+    std::cout << "D13 three ways: cgs = " << eC << "  mgs = " << eM
+        << "  householder = " << eH
+        << "  cgs/h = " << eC / eH << "  mgs/h = " << eM / eH << std::endl;
+}
+
+// 第四题：eps 从 1e-3 扫到 1e-7，看谁随 eps 涨、谁不涨；再用 Day04 的老矩阵交叉对照。
+TEST(Day13Householder, SweepEpsKeepsHouseholderFlat) {
+    const double epsList[5] = { 1e-3, 1e-4, 1e-5, 1e-6, 1e-7 };
+    for (int n = 0; n < 5; ++n) {
+        Matrix3 A = d12::threeDirections(epsList[n]);
+        long long oC = 0, oM = 0, oH = 0;
+        Matrix3 qC = Matrix3::gramSchmidtClassical(A, oC);
+        Matrix3 qM = Matrix3::gramSchmidtModified(A, oM);
+        Matrix3 q, r;
+        Matrix3::householderQR(A, q, r, oH);
+        double eC = Matrix3::orthogonalityError(qC);
+        double eM = Matrix3::orthogonalityError(qM);
+        double eH = Matrix3::orthogonalityError(q);
+        EXPECT_LT(eH, 1e-13);
+        EXPECT_GT(eC, eH);
+        std::cout << "D13 sweep: eps = " << epsList[n] << "  cgs = " << eC
+            << "  mgs = " << eM << "  householder = " << eH << std::endl;
+    }
+    // 换一族病态矩阵再跑一遍：结论不是挑例子挑出来的。
+    Matrix3 A4 = Matrix3::nearlySingular(1e-5);
+    long long o4c = 0, o4m = 0, o4h = 0;
+    Matrix3 q4c = Matrix3::gramSchmidtClassical(A4, o4c);
+    Matrix3 q4m = Matrix3::gramSchmidtModified(A4, o4m);
+    Matrix3 q4, r4;
+    Matrix3::householderQR(A4, q4, r4, o4h);
+    double e4h = Matrix3::orthogonalityError(q4);
+    EXPECT_LT(e4h, 1e-14);
+    EXPECT_GT(Matrix3::orthogonalityError(q4m), e4h * 1000.0);
+    std::cout << "D13 day04: cgs = " << Matrix3::orthogonalityError(q4c)
+        << "  mgs = " << Matrix3::orthogonalityError(q4m)
+        << "  householder = " << e4h << std::endl;
+}
+
+// 第五题：翻过去的方向和手算的精确正交基是不是同一组（允许整行反号）。
+TEST(Day13Householder, BasisMatchesExactDirections) {
+    Matrix3 A = d12::threeDirections(1e-5);
+    Matrix3 exact = d12::exactBasis();
+    long long oM = 0, oH = 0;
+    Matrix3 qM = Matrix3::gramSchmidtModified(A, oM);
+    Matrix3 q, r;
+    Matrix3::householderQR(A, q, r, oH);
+    double eM = d13::basisErrorAllowSign(qM, exact);
+    double eH = d13::basisErrorAllowSign(q, exact);
+    EXPECT_LT(eH, 1e-9);
+    EXPECT_LT(eH, eM);
+    EXPECT_LT(Matrix3::orthogonalityError(q), 1e-14);
+    std::cout << "D13 basis: mgs = " << eM << "  householder = " << eH << std::endl;
 }

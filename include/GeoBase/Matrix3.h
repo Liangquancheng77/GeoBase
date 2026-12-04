@@ -121,6 +121,16 @@ public:
     // 量「还不够垂直」的程度：Q 乘 Q 的转置减去单位阵后，绝对值最大的那一格。
     static double orthogonalityError(const Matrix3& q);
 
+
+    // 造一面镜面反射矩阵：H = I 减 beta 乘 v 乘 v 的转置；H 对称、正交、保持长度。
+    static Matrix3 householderMirror(const Vector3& v, double beta);
+
+    // 用两面镜子把三行方向消成上三角：q 按行交回正交单位方向，r 是上三角，ops 累计消元里的乘除。
+    static void householderQR(const Matrix3& a, Matrix3& q, Matrix3& r, long long& ops);
+
+    // 量上三角下面还剩多少：理想是 0，用来确认该消掉的都消干净了。
+    static double lowerTriangleResidual(const Matrix3& r);
+
 };
 
 //欧拉角
