@@ -1020,3 +1020,199 @@ TEST(Day13Householder, BasisMatchesExactDirections) {
     EXPECT_LT(Matrix3::orthogonalityError(q), 1e-14);
     std::cout << "D13 basis: mgs = " << eM << "  householder = " << eH << std::endl;
 }
+
+
+
+
+namespace d14 {
+
+    // 主例子：对角 5、其余负 2，也就是 7 乘单位阵减去 2 乘全 1 阵。
+    Matrix3 mainMatrix() {
+        double t[3][3] = { { 5.0, -2.0, -2.0 },{ -2.0, 5.0, -2.0 },{ -2.0, -2.0, 5.0 } };
+        return Matrix3(t);
+    }
+
+    // 手算的真解，当独立尺子：三个分量都不是 0 也不是 1。
+    Vector3 handAnswer() {
+        return Vector3(2.0, 3.0, 4.0);
+    }
+
+    // 右端用现成的矩阵乘向量造出来，不另写一套乘法。
+    Vector3 rightHand(const Matrix3& a) {
+        return a * handAnswer();
+    }
+
+    // 故意猜错的起点，同样避开 0 和 1，方便逐笔审计乘除次数。
+    Vector3 initialGuess() {
+        return Vector3(3.0, 2.0, 2.0);
+    }
+
+    // 第 10 天被 Cholesky 挡住的不定矩阵，今天当「不保证越算越近」的反例。
+    Matrix3 badMatrix() {
+        double t[3][3] = { { 1.0, 2.0, 2.0 },{ 2.0, 1.0, 2.0 },{ 2.0, 2.0, 1.0 } };
+        return Matrix3(t);
+    }
+
+    // 残差：右端减去 A 乘当前解，取三个分量里绝对值最大的那个。
+    double residualInf(const Matrix3& a, const Vector3& b, const Vector3& x) {
+        Vector3 r = b - a * x;
+        double e = std::fabs(r.x);
+        if (std::fabs(r.y) > e) e = std::fabs(r.y);
+        if (std::fabs(r.z) > e) e = std::fabs(r.z);
+        return e;
+    }
+
+    // 两个向量逐分量差得最多是多少。
+    double maxDiff(const Vector3& got, const Vector3& exact) {
+        double e = std::fabs(got.x - exact.x);
+        if (std::fabs(got.y - exact.y) > e) e = std::fabs(got.y - exact.y);
+        if (std::fabs(got.z - exact.z) > e) e = std::fabs(got.z - exact.z);
+        return e;
+    }
+
+} // namespace d14// 第一题：先判断会不会越算越近；反例必须三种都报出，且交回清零的解。
+TEST(Day14Iterative, ContractionPredictsConvergence) {
+    Matrix3 A = d14::mainMatrix();
+    Matrix3 bad = d14::badMatrix();
+    EXPECT_NEAR(Matrix3::jacobiContraction(A), 0.8, 1e-15);
+    EXPECT_GE(Matrix3::jacobiContraction(bad), 1.0);
+    Vector3 b = d14::rightHand(A);
+    Vector3 g = d14::initialGuess();
+    Vector3 x;
+    long long oJ = 0, oG = 0, oS = 0;
+    EXPECT_EQ(Matrix3::solveByJacobi(bad, b, g, x, 1e-10, 200, oJ), -1);
+    EXPECT_LT(d14::maxDiff(x, Vector3(0.0, 0.0, 0.0)), 1e-15);
+    EXPECT_EQ(oJ, 0);
+    EXPECT_EQ(Matrix3::solveByGaussSeidel(bad, b, g, x, 1e-10, 200, oG), -1);
+    EXPECT_EQ(oG, 0);
+    EXPECT_EQ(Matrix3::solveBySOR(bad, b, g, x, 1.25, 1e-10, 200, oS), -1);
+    EXPECT_EQ(oS, 0);
+    std::cout << "D14 contraction: good = " << Matrix3::jacobiContraction(A)
+        << "   bad = " << Matrix3::jacobiContraction(bad) << std::endl;
+}
+
+// 第二题：三种写法都得停在手算的真解附近，残差也确实小于容差。
+TEST(Day14Iterative, ThreeMethodsReachHandAnswer) {
+    Matrix3 A = d14::mainMatrix();
+    Vector3 b = d14::rightHand(A);
+    Vector3 g = d14::initialGuess();
+    Vector3 exact = d14::handAnswer();
+    Vector3 x;
+    long long oJ = 0, oG = 0, oS = 0;
+    int rJ = Matrix3::solveByJacobi(A, b, g, x, 1e-10, 200, oJ);
+    EXPECT_GT(rJ, 0);
+    EXPECT_LT(d14::maxDiff(x, exact), 1e-8);
+    int rG = Matrix3::solveByGaussSeidel(A, b, g, x, 1e-10, 200, oG);
+    EXPECT_GT(rG, 0);
+    EXPECT_LT(d14::maxDiff(x, exact), 1e-8);
+    int rS = Matrix3::solveBySOR(A, b, g, x, 1.25, 1e-10, 200, oS);
+    EXPECT_GT(rS, 0);
+    EXPECT_LT(d14::maxDiff(x, exact), 1e-8);
+    EXPECT_LT(d14::residualInf(A, b, x), 1e-10);
+    std::cout << "D14 answer: " << x.x << " " << x.y << " " << x.z << std::endl;
+}
+
+// 第三题：把轮数和乘除次数摆在同一行，三种方法一代比一代省。
+TEST(Day14Iterative, RoundsAndOpsDropInOrder) {
+    Matrix3 A = d14::mainMatrix();
+    Vector3 b = d14::rightHand(A);
+    Vector3 g = d14::initialGuess();
+    Vector3 x;
+    long long oJ = 0, oG = 0, oS = 0;
+    int rJ = Matrix3::solveByJacobi(A, b, g, x, 1e-10, 200, oJ);
+    int rG = Matrix3::solveByGaussSeidel(A, b, g, x, 1e-10, 200, oG);
+    int rS = Matrix3::solveBySOR(A, b, g, x, 1.25, 1e-10, 200, oS);
+    EXPECT_EQ(rJ, 102);
+    EXPECT_EQ(rG, 56);
+    EXPECT_EQ(rS, 26);
+    EXPECT_EQ(oJ, 918);
+    EXPECT_EQ(oG, 504);
+    EXPECT_EQ(oS, 312);
+    EXPECT_EQ(oJ, (long long)rJ * 9);
+    EXPECT_EQ(oG, (long long)rG * 9);
+    EXPECT_EQ(oS, (long long)rS * 12);
+    std::cout << "D14 rounds/ops: jacobi " << rJ << "/" << oJ
+        << "   gs " << rG << "/" << oG
+        << "   sor " << rS << "/" << oS << std::endl;
+}
+
+// 第四题：扫八个松弛因子，看轮数先降后升；等于 2 必须报出。
+TEST(Day14Iterative, SweepOmegaFindsBest) {
+    Matrix3 A = d14::mainMatrix();
+    Vector3 b = d14::rightHand(A);
+    Vector3 g = d14::initialGuess();
+    Vector3 x;
+    long long ops = 0;
+    double w[8] = { 1.00, 1.10, 1.20, 1.25, 1.30, 1.50, 1.80, 2.00 };
+    int r[8];
+    for (int i = 0; i < 8; ++i) {
+        r[i] = Matrix3::solveBySOR(A, b, g, x, w[i], 1e-10, 200, ops);
+        std::cout << "D14 omega " << w[i] << " -> " << r[i] << std::endl;
+    }
+    EXPECT_EQ(r[0], 56);
+    EXPECT_EQ(r[3], 26);
+    EXPECT_EQ(r[7], -1);
+    for (int i = 1; i < 3; ++i) EXPECT_GT(r[i], r[i + 1]);
+    EXPECT_GT(r[0], r[3]);
+    EXPECT_GT(r[6], r[3]);
+}
+
+// 第五题：拿第 9 天的 LU 和第 10 天的 Cholesky 当独立尺子，解同一个方程组要对得上。
+TEST(Day14Iterative, AgreesWithDirectSolvers) {
+    Matrix3 A = d14::mainMatrix();
+    Vector3 b = d14::rightHand(A);
+    Vector3 g = d14::initialGuess();
+    Vector3 exact = d14::handAnswer();
+    Vector3 x;
+    long long oI = 0, oL = 0, oC = 0;
+    Matrix3::solveBySOR(A, b, g, x, 1.25, 1e-10, 200, oI);
+    Matrix3 L, U;
+    Matrix3::luDecompose(A, L, U, oL);
+    Vector3 byLU = Matrix3::solveByLU(L, U, b, oL);
+    Matrix3 lc;
+    EXPECT_TRUE(Matrix3::choleskyDecompose(A, lc, oC));
+    Vector3 byChol = Matrix3::solveByCholesky(lc, b, oC);
+    EXPECT_LT(d14::maxDiff(byLU, exact), 1e-12);
+    EXPECT_LT(d14::maxDiff(byChol, exact), 1e-12);
+    EXPECT_LT(d14::maxDiff(x, byLU), 1e-8);
+    std::cout << "D14 cross: lu " << byLU.x << "  chol " << byChol.x
+        << "  iterative " << x.x << std::endl;
+}
+
+// 第六题：第二周收口，六天各取一个能用手算核实的数字，一条命令全打出来。
+TEST(Day14Recap, SecondWeekOneCommand) {
+    std::cout << "day   what                          got              expected" << std::endl;
+    double eps = 1e-14;
+    Matrix3 A8 = Matrix3::smallPivotMatrix(eps);
+    Vector3 b8 = Vector3(5.0 + eps, 6.0, 9.0);
+    double eN = d14::maxDiff(Matrix3::gaussNoPivot(A8, b8), Vector3(1.0, 2.0, 3.0)) / 3.0;
+    double eP = d14::maxDiff(Matrix3::gaussPartialPivot(A8, b8), Vector3(1.0, 2.0, 3.0)) / 3.0;
+    EXPECT_GT(eN, 1e-3);
+    EXPECT_LT(eP, 1e-9);
+    std::cout << "D08   pivot / no pivot error       " << eP << " / " << eN << "        1e-9 / 1e-3" << std::endl;
+    double t9[3][3] = { { 2.0, 1.0, 1.0 },{ 4.0, 5.0, 4.0 },{ 6.0, 6.0, 9.0 } };
+    double t10[3][3] = { { 4.0, 6.0, 4.0 },{ 6.0, 18.0, 18.0 },{ 4.0, 18.0, 24.0 } };
+    double t11[3][3] = { { 4.0, 8.0, 12.0 },{ 8.0, 13.0, 12.0 },{ 12.0, 12.0, -7.0 } };
+    double d9 = Matrix3(t9).determinant();
+    double d10 = Matrix3(t10).determinant();
+    double d11 = Matrix3(t11).determinant();
+    EXPECT_NEAR(d9, 24.0, 1e-9);
+    EXPECT_NEAR(d10, 144.0, 1e-9);
+    EXPECT_NEAR(d11, -60.0, 1e-9);
+    std::cout << "D09   det of LU example            " << d9 << "              24" << std::endl;
+    std::cout << "D10   det of Cholesky example      " << d10 << "             144" << std::endl;
+    std::cout << "D11   det of LDL example           " << d11 << "             -60" << std::endl;
+    Matrix3 A12 = d12::threeDirections(1e-5);
+    long long o12 = 0, o13 = 0;
+    double eC = Matrix3::orthogonalityError(Matrix3::gramSchmidtClassical(A12, o12));
+    double eM = Matrix3::orthogonalityError(Matrix3::gramSchmidtModified(A12, o12));
+    EXPECT_GT(eC, 1e-5);
+    EXPECT_LT(eM, 1e-9);
+    std::cout << "D12   classical / modified         " << eC << " / " << eM << "    1e-5 / 1e-9" << std::endl;
+    Matrix3 q, r;
+    Matrix3::householderQR(A12, q, r, o13);
+    double eH = Matrix3::orthogonalityError(q);
+    EXPECT_LT(eH, 1e-14);
+    EXPECT_EQ(o13, 31);
+    std::cout << "D13   householder / ops            " << eH << " / " << o13 << "    1e-14 / 31" << std::endl;
+}

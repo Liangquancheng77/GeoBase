@@ -131,6 +131,19 @@ public:
     // 量上三角下面还剩多少：理想是 0，用来确认该消掉的都消干净了。
     static double lowerTriangleResidual(const Matrix3& r);
 
+
+    // 量「会不会越算越近」：造出雅可比迭代矩阵，用第 4 天现成的行和范数量它；小于 1 才保证收敛。
+    static double jacobiContraction(const Matrix3& a);
+
+    // 雅可比迭代：每轮整批用上一轮的旧值更新三个分量；返回轮数，负 1 表示不保证收敛或轮数用尽。
+    static int solveByJacobi(const Matrix3& a, const Vector3& b, const Vector3& guess, Vector3& x, double tol, int maxRounds, long long& ops);
+
+    // 高斯-赛德尔迭代：一个分量刚算出来就立刻给本轮后面用；返回轮数。
+    static int solveByGaussSeidel(const Matrix3& a, const Vector3& b, const Vector3& guess, Vector3& x, double tol, int maxRounds, long long& ops);
+
+    // 超松弛迭代：在高斯-赛德尔的更新量上乘系数 omega；返回轮数，omega 不在 0 到 2 之间直接报出。
+    static int solveBySOR(const Matrix3& a, const Vector3& b, const Vector3& guess, Vector3& x, double omega, double tol, int maxRounds, long long& ops);
+
 };
 
 //欧拉角

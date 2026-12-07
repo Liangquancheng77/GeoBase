@@ -811,3 +811,129 @@ void Matrix3::householderQR(const Matrix3& a, Matrix3& q, Matrix3& r, long long&
     // Q 的列是正交方向；转置一次交回按行排列，和 Day12 的输出同形、能喂同一把尺子。
     q = bigQ.transpose();
 }
+
+
+
+// 量「会不会越算越近」：造出雅可比迭代矩阵，用第 4 天现成的行和范数量它；小于 1 才保证收敛。
+double Matrix3::jacobiContraction(const Matrix3& a) {
+    Matrix3 t;
+    // 对角为零时没法当除数，交回一个大于 1 的数，让三个求解函数统一报出。
+    for (int i = 0; i < 3; ++i) {
+        if (a.m[i][i] == 0.0) return 2.0;
+    }
+    // 迭代矩阵：对角清零；其余格子是 负 a 的 i j 格 除以 a 的 i i 格。
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            t.m[i][j] = (i == j) ? 0.0 : -a.m[i][j] / a.m[i][i];
+        }
+    }
+    // 复用第 4 天写好的 rowSumNorm，不另写一套量法。
+    return rowSumNorm(t);
+}
+
+// 雅可比迭代：每轮整批用上一轮的旧值更新三个分量；返回轮数，负 1 表示不保证收敛或轮数用尽。
+int Matrix3::solveByJacobi(const Matrix3& a, const Vector3& b, const Vector3& guess, Vector3& x, double tol, int maxRounds, long long& ops) {
+    // 先把输出与计数清零：下面任何一条不满足，都交回一份干净结果，不留下半截答案。
+    x = Vector3(0.0, 0.0, 0.0);
+    ops = 0;
+    if (jacobiContraction(a) >= 1.0) return -1;
+    double rhs[3] = { b.x, b.y, b.z };
+    double cur[3] = { guess.x, guess.y, guess.z };
+    for (int k = 1; k <= maxRounds; ++k) {
+        double next[3] = { 0.0, 0.0, 0.0 };
+        // 这一轮三个分量全用 cur（上一轮旧值），算完才统一换掉。
+        for (int i = 0; i < 3; ++i) {
+            double s = rhs[i];
+            for (int j = 0; j < 3; ++j) {
+                if (j == i) continue;
+                s = s - a.m[i][j] * cur[j];
+                ++ops;
+            }
+            next[i] = s / a.m[i][i];
+            ++ops;
+        }
+        for (int i = 0; i < 3; ++i) cur[i] = next[i];
+        // 残差是「够不够近」的尺子，用现成的矩阵乘向量算；按 Day12 的同一口径不逐笔计 ops。
+        Vector3 v = Vector3(cur[0], cur[1], cur[2]);
+        Vector3 r = b - a * v;
+        double e = std::fabs(r.x);
+        if (std::fabs(r.y) > e) e = std::fabs(r.y);
+        if (std::fabs(r.z) > e) e = std::fabs(r.z);
+        if (e < tol) {
+            x = v;
+            return k;
+        }
+    }
+    // 轮数用尽也算没算出来，交回清零的解，不把最后一轮的近似解冒充答案。
+    return -1;
+}
+
+// 高斯-赛德尔迭代：一个分量刚算出来就立刻给本轮后面用；返回轮数。
+int Matrix3::solveByGaussSeidel(const Matrix3& a, const Vector3& b, const Vector3& guess, Vector3& x, double tol, int maxRounds, long long& ops) {
+    // 先把输出与计数清零：任何一条不满足，都交回一份干净结果。
+    x = Vector3(0.0, 0.0, 0.0);
+    ops = 0;
+    if (jacobiContraction(a) >= 1.0) return -1;
+    double rhs[3] = { b.x, b.y, b.z };
+    double cur[3] = { guess.x, guess.y, guess.z };
+    for (int k = 1; k <= maxRounds; ++k) {
+        // 直接原地更新 cur：算第 i 个分量时，前面 i 个已经是本轮新值。
+        for (int i = 0; i < 3; ++i) {
+            double s = rhs[i];
+            for (int j = 0; j < 3; ++j) {
+                if (j == i) continue;
+                s = s - a.m[i][j] * cur[j];
+                ++ops;
+            }
+            cur[i] = s / a.m[i][i];
+            ++ops;
+        }
+        Vector3 v = Vector3(cur[0], cur[1], cur[2]);
+        Vector3 r = b - a * v;
+        double e = std::fabs(r.x);
+        if (std::fabs(r.y) > e) e = std::fabs(r.y);
+        if (std::fabs(r.z) > e) e = std::fabs(r.z);
+        if (e < tol) {
+            x = v;
+            return k;
+        }
+    }
+    return -1;
+}
+
+// 超松弛迭代：在高斯-赛德尔的更新量上乘系数 omega；返回轮数，omega 不在 0 到 2 之间直接报出。
+int Matrix3::solveBySOR(const Matrix3& a, const Vector3& b, const Vector3& guess, Vector3& x, double omega, double tol, int maxRounds, long long& ops) {
+    // 先把输出与计数清零：任何一条不满足，都交回一份干净结果。
+    x = Vector3(0.0, 0.0, 0.0);
+    ops = 0;
+    // 两道挡在开工前：不保证收敛、或 omega 越界，都不硬算。
+    if (jacobiContraction(a) >= 1.0) return -1;
+    if (omega <= 0.0 || omega >= 2.0) return -1;
+    double rhs[3] = { b.x, b.y, b.z };
+    double cur[3] = { guess.x, guess.y, guess.z };
+    for (int k = 1; k <= maxRounds; ++k) {
+        for (int i = 0; i < 3; ++i) {
+            double s = rhs[i];
+            for (int j = 0; j < 3; ++j) {
+                if (j == i) continue;
+                s = s - a.m[i][j] * cur[j];
+                ++ops;
+            }
+            // 先算出高斯-赛德尔会给的新值，再按 omega 决定这一步走多远。
+            double gs = s / a.m[i][i];
+            ++ops;
+            cur[i] = cur[i] + omega * (gs - cur[i]);
+            ++ops;
+        }
+        Vector3 v = Vector3(cur[0], cur[1], cur[2]);
+        Vector3 r = b - a * v;
+        double e = std::fabs(r.x);
+        if (std::fabs(r.y) > e) e = std::fabs(r.y);
+        if (std::fabs(r.z) > e) e = std::fabs(r.z);
+        if (e < tol) {
+            x = v;
+            return k;
+        }
+    }
+    return -1;
+}
