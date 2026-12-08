@@ -144,6 +144,23 @@ public:
     // 超松弛迭代：在高斯-赛德尔的更新量上乘系数 omega；返回轮数，omega 不在 0 到 2 之间直接报出。
     static int solveBySOR(const Matrix3& a, const Vector3& b, const Vector3& guess, Vector3& x, double omega, double tol, int maxRounds, long long& ops);
 
+
+
+    // 造三个点的设计方向：三行分别是常数项方向、横坐标方向、凑成 3 阶的工具方向。
+    static Matrix3 lineDesign(double eps);
+
+    // 造三个点的观测值：真线加一段与两个拟合方向都垂直的小噪声。
+    static Vector3 lineObservations(double eps, double noise);
+
+    // 量「整体差得最少」：只用两个拟合方向算残差平方和，工具列不参与。
+    static double lineResidualSum(const Matrix3& a, const Vector3& b, const Vector3& c);
+
+    // 第一条路：先造正规方程再解左上 2 乘 2，返回两个拟合系数，第三格填 0。
+    static Vector3 fitLineByNormalEquation(const Matrix3& a, const Vector3& b, long long& ops);
+
+    // 第二条路：调第 13 天的镜面反射 QR，只回代左上 2 乘 2，返回两个拟合系数。
+    static Vector3 fitLineByQR(const Matrix3& a, const Vector3& b, long long& ops);
+
 };
 
 //欧拉角

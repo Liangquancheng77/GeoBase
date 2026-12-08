@@ -937,3 +937,84 @@ int Matrix3::solveBySOR(const Matrix3& a, const Vector3& b, const Vector3& guess
     }
     return -1;
 }
+
+
+
+// 造三个点的设计方向：第一行是常数项方向，第二行是横坐标方向，第三行是与前两行都垂直的工具方向。
+Matrix3 Matrix3::lineDesign(double eps) {
+    Matrix3 a;
+    double xs[3] = { 1.0, 1.0 + eps, 1.0 + 2.0 * eps };
+    for (int i = 0; i < 3; ++i) {
+        a.m[0][i] = 2.0;
+        a.m[1][i] = 2.0 * xs[i];
+    }
+    // 叉乘造出与前两行都垂直的方向：凑成 3 阶方阵，好复用第 13 天的 3 阶镜面反射 QR 分解。
+    a.m[2][0] = a.m[0][1] * a.m[1][2] - a.m[0][2] * a.m[1][1];
+    a.m[2][1] = a.m[0][2] * a.m[1][0] - a.m[0][0] * a.m[1][2];
+    a.m[2][2] = a.m[0][0] * a.m[1][1] - a.m[0][1] * a.m[1][0];
+    return a;
+}
+
+// 造三个点的观测值：真线是 2 加 3 乘 x，再加一段与两个拟合方向都垂直的小噪声。
+Vector3 Matrix3::lineObservations(double eps, double noise) {
+    double xs[3] = { 1.0, 1.0 + eps, 1.0 + 2.0 * eps };
+    double d[3] = { -1.0, 2.0, -1.0 };
+    double y[3] = { 0.0, 0.0, 0.0 };
+    for (int i = 0; i < 3; ++i) y[i] = 2.0 + 3.0 * xs[i] + noise * d[i];
+    return Vector3(y[0], y[1], y[2]);
+}
+
+// 量「整体差得最少」：把两个系数代回前两列，算三个点的残差平方和。
+double Matrix3::lineResidualSum(const Matrix3& a, const Vector3& b, const Vector3& c) {
+    Matrix3 A = a.transpose();
+    double bv[3] = { b.x, b.y, b.z };
+    double sum = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        double e = A.m[i][0] * c.x + A.m[i][1] * c.y - bv[i];
+        sum = sum + e * e;
+    }
+    return sum;
+}
+
+// 第一条路：先造正规方程 G 乘 c 等于 g，再解左上 2 乘 2 的对称正定系统。
+Vector3 Matrix3::fitLineByNormalEquation(const Matrix3& a, const Vector3& b, long long& ops) {
+    ops = 0;
+    // 造正规方程：用现成的转置和矩阵乘法，按 Day12、Day13 尺子的口径不逐笔计 ops。
+    Matrix3 G = a * a.transpose();
+    Vector3 g = a * b;
+    // 2 乘 2 的 Cholesky 风格求解：先拆 G 等于 L 乘 L 的转置，再前代、回代。
+    double l00 = std::sqrt(G.m[0][0]);
+    double l10 = G.m[1][0] / l00;
+    ++ops;
+    double l11 = std::sqrt(G.m[1][1] - l10 * l10);
+    ++ops;
+    double y0 = g.x / l00;
+    ++ops;
+    double y1 = (g.y - l10 * y0) / l11;
+    ++ops;
+    ++ops;
+    double c1 = y1 / l11;
+    ++ops;
+    double c0 = (y0 - l10 * c1) / l00;
+    ++ops;
+    ++ops;
+    return Vector3(c0, c1, 0.0);
+}
+
+// 第二条路：调第 13 天的镜面反射 QR 分解，绕开 G，只回代 r 左上 2 乘 2。
+Vector3 Matrix3::fitLineByQR(const Matrix3& a, const Vector3& b, long long& ops) {
+    ops = 0;
+    Matrix3 q;
+    Matrix3 r;
+    // 第 13 天的函数按它自己的固定口径记 31 笔乘除，今天不改它、也不重审。
+    householderQR(a, q, r, ops);
+    // q 的行是正交单位方向，正好拿它乘 b 得到回代要用的右端。
+    Vector3 qtb = q * b;
+    // 只解左上 2 乘 2 的上三角系统，工具列那一行一列不参与拟合。
+    double c1 = qtb.y / r.m[1][1];
+    ++ops;
+    double c0 = (qtb.x - r.m[0][1] * c1) / r.m[0][0];
+    ++ops;
+    ++ops;
+    return Vector3(c0, c1, 0.0);
+}

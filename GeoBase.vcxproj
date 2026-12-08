@@ -169,6 +169,7 @@
     <ClCompile Include="tests\05_curve_nurbs_geobase_compare.cpp" />
     <ClCompile Include="tests\NumericRegressionW1.cpp" />
     <ClCompile Include="tests\NumericRegressionW2.cpp" />
+    <ClCompile Include="tests\NumericRegressionW3.cpp" />
     <ClCompile Include="tests\OCCTMathTest.cpp" />
     <ClCompile Include="tests\TestAABB.cpp" />
     <ClCompile Include="tests\TestBezierCurve.cpp" />

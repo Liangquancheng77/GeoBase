@@ -201,6 +201,9 @@
     <ClCompile Include="tests\NumericRegressionW2.cpp">
       <Filter>Tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\NumericRegressionW3.cpp">
+      <Filter>Tests</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\GeoBase\Common.h">
