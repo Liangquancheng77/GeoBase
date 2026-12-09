@@ -1018,3 +1018,61 @@ Vector3 Matrix3::fitLineByQR(const Matrix3& a, const Vector3& b, long long& ops)
     ++ops;
     return Vector3(c0, c1, 0.0);
 }
+
+
+
+// 造一个对称矩阵：主对角全是 diag，其余格子全是 off；这族矩阵的主方向能手算出来。
+Matrix3 Matrix3::stretchMatrix(double diag, double off) {
+    Matrix3 a;
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            a.m[i][j] = (i == j) ? diag : off;
+        }
+    }
+    return a;
+}
+
+// 手算这族矩阵的主倍数：每行加起来是 diag 加 2 乘 off，也就是 (1,1,1) 方向被拉长的倍数。
+double Matrix3::handDominantValue(double diag, double off) {
+    return diag + 2.0 * off;
+}
+
+// 量一个单位方向被拉长多少倍：A 乘方向再点乘自己；长度是 1，不用做除法。
+double Matrix3::stretchFactor(const Matrix3& a, const Vector3& unit, long long& ops) {
+    ops = 0;
+    double u[3] = { unit.x, unit.y, unit.z };
+    double au[3] = { 0.0, 0.0, 0.0 };
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            au[i] = au[i] + a.m[i][j] * u[j];
+            ++ops;
+        }
+    }
+    double value = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        value = value + u[i] * au[i];
+        ++ops;
+    }
+    return value;
+}
+
+// 量「方向不变只被拉长」还差多少：A 乘方向 减去 倍数乘方向，取最大绝对分量。
+double Matrix3::eigenResidual(const Matrix3& a, const Vector3& unit, double value, long long& ops) {
+    ops = 0;
+    double u[3] = { unit.x, unit.y, unit.z };
+    double au[3] = { 0.0, 0.0, 0.0 };
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            au[i] = au[i] + a.m[i][j] * u[j];
+            ++ops;
+        }
+    }
+    double worst = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        double gap = au[i] - value * u[i];
+        ++ops;
+        double ag = std::fabs(gap);
+        if (ag > worst) worst = ag;
+    }
+    return worst;
+}

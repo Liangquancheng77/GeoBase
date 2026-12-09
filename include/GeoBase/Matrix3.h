@@ -161,6 +161,22 @@ public:
     // 第二条路：调第 13 天的镜面反射 QR，只回代左上 2 乘 2，返回两个拟合系数。
     static Vector3 fitLineByQR(const Matrix3& a, const Vector3& b, long long& ops);
 
+
+    // 造一个对称矩阵：主对角全是 diag，其余格子全是 off；这族矩阵的主方向能手算出来。
+    static Matrix3 stretchMatrix(double diag, double off);
+
+    // 手算这族矩阵的主倍数：每行加起来是 diag 加 2 乘 off，也就是 (1,1,1) 方向被拉长的倍数。
+    static double handDominantValue(double diag, double off);
+
+    // 量一个单位方向被拉长多少倍：A 乘方向再点乘自己；长度是 1，不用做除法。
+    static double stretchFactor(const Matrix3& a, const Vector3& unit, long long& ops);
+
+    // 量「方向不变只被拉长」还差多少：A 乘方向 减去 倍数乘方向，取最大绝对分量。
+    static double eigenResidual(const Matrix3& a, const Vector3& unit, double value, long long& ops);
+
+    // 幂法：一遍遍相乘逼近主方向，交回方向、倍数、轮数、乘除笔数与开方次数；负 1 表示轮数用尽。
+    static int powerIteration(const Matrix3& a, const Vector3& guess, Vector3& direction, double& value, double tol, int maxRounds, long long& ops, int& sqrtCount);
+
 };
 
 //欧拉角
