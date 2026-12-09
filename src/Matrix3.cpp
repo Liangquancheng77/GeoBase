@@ -1076,3 +1076,79 @@ double Matrix3::eigenResidual(const Matrix3& a, const Vector3& unit, double valu
     }
     return worst;
 }
+
+// 幂法：一遍遍用矩阵乘方向、每轮把长度拉回 1，直到方向几乎不再变；返回轮数，负 1 表示轮数用尽。
+int Matrix3::powerIteration(const Matrix3& a, const Vector3& guess, Vector3& direction, double& value, double tol, int maxRounds, long long& ops, int& sqrtCount) {
+    ops = 0;
+    sqrtCount = 0;
+    double cur[3] = { guess.x, guess.y, guess.z };
+    // 先把起点也拉成单位长度，让两轮之间能直接比方向。
+    double s = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        s = s + cur[i] * cur[i];
+        ++ops;
+    }
+    double len = std::sqrt(s);
+    ++sqrtCount;
+    for (int i = 0; i < 3; ++i) {
+        cur[i] = cur[i] / len;
+        ++ops;
+    }
+    int rounds = -1;
+    for (int k = 0; k < maxRounds; ++k) {
+        // 一轮相乘：矩阵三行分别和当前方向点乘，得到一根新箭头。
+        double next[3] = { 0.0, 0.0, 0.0 };
+        for (int i = 0; i < 3; ++i) {
+            for (int j = 0; j < 3; ++j) {
+                next[i] = next[i] + a.m[i][j] * cur[j];
+                ++ops;
+            }
+        }
+        // 把新箭头的长度拉回 1，只留下方向。
+        double ns = 0.0;
+        for (int i = 0; i < 3; ++i) {
+            ns = ns + next[i] * next[i];
+            ++ops;
+        }
+        double nlen = std::sqrt(ns);
+        ++sqrtCount;
+        for (int i = 0; i < 3; ++i) {
+            next[i] = next[i] / nlen;
+            ++ops;
+        }
+        // 方向几乎不再变就停：取三个分量里差得最大的那个和容差比。
+        double diff = 0.0;
+        for (int i = 0; i < 3; ++i) {
+            double d = std::fabs(next[i] - cur[i]);
+            if (d > diff) diff = d;
+        }
+        for (int i = 0; i < 3; ++i) {
+            cur[i] = next[i];
+        }
+        if (diff < tol) {
+            rounds = k + 1;
+            break;
+        }
+    }
+    // 轮数用尽就明确报出：方向和倍数都清零，不交回半截结果。
+    if (rounds < 0) {
+        direction = Vector3(0.0, 0.0, 0.0);
+        value = 0.0;
+        return -1;
+    }
+    direction = Vector3(cur[0], cur[1], cur[2]);
+    // 倍数由最终方向自己量出来：A 乘方向再点乘自己，长度已是 1，不用除。
+    double au[3] = { 0.0, 0.0, 0.0 };
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            au[i] = au[i] + a.m[i][j] * cur[j];
+            ++ops;
+        }
+    }
+    value = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        value = value + cur[i] * au[i];
+        ++ops;
+    }
+    return rounds;
+}

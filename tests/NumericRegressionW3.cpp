@@ -184,3 +184,206 @@ TEST(Day15ThirdWeek, TwoPathsAgreeOnTheLine) {
         << Matrix3::conditionNumberByRowSum(G) << std::endl;
     EXPECT_GT(Matrix3::conditionNumberByRowSum(G), 1e8);
 }
+
+
+namespace d16 {
+
+    // 手算主方向：三个分量都一样，长度是 1，就是 (1,1,1) 除以根号 3。
+    Vector3 handDirection() {
+        double t = 1.0 / std::sqrt(3.0);
+        return Vector3(t, t, t);
+    }
+
+    // 手算垂直方向：与 (1,1,1) 点积为 0，长度也是 1，用来验幂法的边界。
+    Vector3 perpendicularDirection() {
+        double t = 1.0 / std::sqrt(6.0);
+        return Vector3(2.0 * t, -t, -t);
+    }
+
+    // 手算收敛比：第二大的倍数除以最大的倍数，越接近 1 收敛越慢。
+    double handRatio(double diag, double off) {
+        return (diag - off) / (diag + 2.0 * off);
+    }
+
+    // 只做一轮「乘矩阵再归一化」，交回新方向；不调今天的产品函数，是独立的逐轮尺子。
+    Vector3 oneRound(const Matrix3& a, const Vector3& unit, long long& ops, int& sqrtCount) {
+        ops = 0;
+        sqrtCount = 0;
+        double u[3] = { unit.x, unit.y, unit.z };
+        double y[3] = { 0.0, 0.0, 0.0 };
+        for (int i = 0; i < 3; ++i) {
+            for (int j = 0; j < 3; ++j) {
+                y[i] = y[i] + a.m[i][j] * u[j];
+                ++ops;
+            }
+        }
+        double s = 0.0;
+        for (int i = 0; i < 3; ++i) {
+            s = s + y[i] * y[i];
+            ++ops;
+        }
+        double L = std::sqrt(s);
+        ++sqrtCount;
+        for (int i = 0; i < 3; ++i) {
+            y[i] = y[i] / L;
+            ++ops;
+        }
+        return Vector3(y[0], y[1], y[2]);
+    }
+
+    // 量两根方向是不是同一根（允许整根反号）：点积的绝对值接近 1 即可。
+    double directionAgreement(const Vector3& x, const Vector3& y) {
+        double d = x.x * y.x + x.y * y.y + x.z * y.z;
+        return std::fabs(d);
+    }
+
+    // 量一根方向离手算主方向有多远：与手算方向点积的绝对值离 1 差多少。
+    double directionError(const Vector3& x) {
+        Vector3 h = handDirection();
+        double d = std::fabs(x.x * h.x + x.y * h.y + x.z * h.z);
+        return std::fabs(d - 1.0);
+    }
+
+} // namespace d16
+
+// 第一题：先核对矩阵本身和几把能手算的尺子，这一题不跑今天的幂法。
+TEST(Day16Power, HandRulersFirst) {
+    Matrix3 a = Matrix3::stretchMatrix(5.0, 2.0);
+    // 对角 5、其余 2；行列式 81、迹 15、行和范数 9、条件数 11 除以 3。
+    EXPECT_NEAR(a.m[0][0], 5.0, 1e-15);
+    EXPECT_NEAR(a.m[0][2], 2.0, 1e-15);
+    EXPECT_NEAR(a.determinant(), 81.0, 1e-12);
+    EXPECT_NEAR(a.m[0][0] + a.m[1][1] + a.m[2][2], 15.0, 1e-15);
+    EXPECT_NEAR(Matrix3::rowSumNorm(a), 9.0, 1e-15);
+    EXPECT_NEAR(Matrix3::conditionNumberByRowSum(a), 11.0 / 3.0, 1e-12);
+    // 主方向被拉长 9 倍；与它垂直的方向只被拉长 3 倍。
+    Vector3 u = d16::handDirection();
+    Vector3 v = d16::perpendicularDirection();
+    long long o1 = 0;
+    long long o2 = 0;
+    EXPECT_NEAR(Matrix3::handDominantValue(5.0, 2.0), 9.0, 1e-15);
+    EXPECT_NEAR(Matrix3::stretchFactor(a, u, o1), 9.0, 1e-12);
+    EXPECT_NEAR(Matrix3::stretchFactor(a, v, o2), 3.0, 1e-12);
+    EXPECT_EQ(o1, 12);
+    EXPECT_EQ(o2, 12);
+    // 主方向满足「方向不变只被拉长」，残差接近 0；拿 9 去量垂直方向差得远。
+    long long o3 = 0;
+    EXPECT_NEAR(Matrix3::eigenResidual(a, u, 9.0, o3), 0.0, 1e-13);
+    EXPECT_GT(Matrix3::eigenResidual(a, v, 9.0, o3), 4.8);
+    std::cout << "D16 hand rulers: det = " << a.determinant()
+        << " dominant = " << Matrix3::handDominantValue(5.0, 2.0) << std::endl;
+}
+
+// 第二题：从 (2,3,4) 一遍遍相乘，核对轮数、倍数、方向、乘除笔数与开方次数。
+TEST(Day16Power, ConvergesToDominantDirection) {
+    Matrix3 a = Matrix3::stretchMatrix(5.0, 2.0);
+    Vector3 guess = Vector3(2.0, 3.0, 4.0);
+    Vector3 dir = Vector3(0.0, 0.0, 0.0);
+    double value = 0.0;
+    long long ops = 0;
+    int sq = 0;
+    int rounds = Matrix3::powerIteration(a, guess, dir, value, 1e-10, 200, ops, sq);
+    EXPECT_EQ(rounds, 21);
+    EXPECT_NEAR(value, 9.0, 1e-12);
+    EXPECT_LT(d16::directionError(dir), 1e-9);
+    EXPECT_EQ(ops, 333);
+    EXPECT_EQ(sq, 22);
+    long long ro = 0;
+    EXPECT_NEAR(Matrix3::eigenResidual(a, dir, value, ro), 0.0, 1e-8);
+    std::cout << "D16 power: rounds = " << rounds << " value = " << value
+        << " ops = " << ops << " sqrt = " << sq << std::endl;
+}
+
+// 第三题：逐轮量倍数，确认它从 8.586 一路爬到 9，每轮都比上一轮更接近。
+TEST(Day16Power, StretchClimbsEveryRound) {
+    Matrix3 a = Matrix3::stretchMatrix(5.0, 2.0);
+    // 尺子只做一轮乘矩阵再归一化，不调今天的产品函数。
+    Vector3 cur = Vector3(2.0, 3.0, 4.0);
+    double L = std::sqrt(cur.x * cur.x + cur.y * cur.y + cur.z * cur.z);
+    cur = cur / L;
+    long long so = 0;
+    double prev = Matrix3::stretchFactor(a, cur, so);
+    EXPECT_NEAR(prev, 8.586206896551724, 1e-12);
+    for (int k = 0; k < 5; ++k) {
+        long long ro = 0;
+        int sq = 0;
+        Vector3 nxt = d16::oneRound(a, cur, ro, sq);
+        long long vo = 0;
+        double now = Matrix3::stretchFactor(a, nxt, vo);
+        EXPECT_GT(now, prev);
+        EXPECT_LE(now, 9.0 + 1e-12);
+        cur = nxt;
+        prev = now;
+    }
+    std::cout << "D16 first five rounds climb from 8.586 to " << prev << std::endl;
+}
+
+// 第四题：次大倍数挨着主倍数时收敛慢，用第二个矩阵核对 115 轮和 9.5 倍。
+TEST(Day16Power, GapDecidesSpeed) {
+    Matrix3 a = Matrix3::stretchMatrix(5.0, 2.0);
+    Matrix3 c = Matrix3::stretchMatrix(8.5, 0.5);
+    Vector3 guess = Vector3(2.0, 3.0, 4.0);
+    Vector3 dira = Vector3(0.0, 0.0, 0.0);
+    Vector3 dirc = Vector3(0.0, 0.0, 0.0);
+    double va = 0.0;
+    double vc = 0.0;
+    long long oa = 0;
+    long long oc = 0;
+    int sa = 0;
+    int sc = 0;
+    int ra = Matrix3::powerIteration(a, guess, dira, va, 1e-10, 200, oa, sa);
+    int rc = Matrix3::powerIteration(c, guess, dirc, vc, 1e-10, 200, oc, sc);
+    EXPECT_EQ(ra, 21);
+    EXPECT_EQ(rc, 115);
+    EXPECT_GT(rc, ra);
+    EXPECT_NEAR(vc, 9.5, 1e-12);
+    EXPECT_NEAR(Matrix3::handDominantValue(8.5, 0.5), 9.5, 1e-15);
+    EXPECT_GT(d16::handRatio(8.5, 0.5), d16::handRatio(5.0, 2.0));
+    // 第二个矩阵自己的手算尺子：行列式 608 等于 9.5 乘 8 乘 8，条件数 1.25。
+    EXPECT_NEAR(c.determinant(), 608.0, 1e-9);
+    EXPECT_NEAR(Matrix3::conditionNumberByRowSum(c), 1.25, 1e-12);
+    EXPECT_EQ(oc, 1743);
+    EXPECT_EQ(sc, 116);
+    std::cout << "D16 ratio 0.333 -> " << ra << " rounds, 0.842 -> " << rc << " rounds" << std::endl;
+}
+
+// 第五题：起点若与主方向垂直，幂法看不到主方向，1 轮就停在 3 倍，明确报出边界。
+TEST(Day16Power, PerpendicularGuessMisses) {
+    Matrix3 a = Matrix3::stretchMatrix(5.0, 2.0);
+    Vector3 v = d16::perpendicularDirection();
+    Vector3 dir = Vector3(0.0, 0.0, 0.0);
+    double value = 0.0;
+    long long ops = 0;
+    int sq = 0;
+    int rounds = Matrix3::powerIteration(a, v, dir, value, 1e-10, 200, ops, sq);
+    EXPECT_EQ(rounds, 1);
+    EXPECT_NEAR(value, 3.0, 1e-12);
+    EXPECT_LT(value, 8.0);
+    EXPECT_NEAR(d16::directionAgreement(dir, v), 1.0, 1e-12);
+    EXPECT_EQ(ops, 33);
+    EXPECT_EQ(sq, 2);
+    std::cout << "D16 perpendicular start only reaches " << value << std::endl;
+}
+
+// 第六题：换三个都不垂直的起点，都收敛到同一根方向和同一个 9 倍。
+TEST(Day16Power, DifferentGuessesSameDominant) {
+    Matrix3 a = Matrix3::stretchMatrix(5.0, 2.0);
+    Vector3 g1 = Vector3(2.0, 3.0, 4.0);
+    Vector3 g2 = Vector3(3.0, 5.0, 7.0);
+    Vector3 g3 = Vector3(2.0, 4.0, 5.0);
+    for (int k = 0; k < 3; ++k) {
+        Vector3 g = Vector3(0.0, 0.0, 0.0);
+        if (k == 0) g = g1;
+        if (k == 1) g = g2;
+        if (k == 2) g = g3;
+        Vector3 dir = Vector3(0.0, 0.0, 0.0);
+        double val = 0.0;
+        long long ops = 0;
+        int sq = 0;
+        int rounds = Matrix3::powerIteration(a, g, dir, val, 1e-10, 200, ops, sq);
+        EXPECT_GT(rounds, 0);
+        EXPECT_NEAR(val, 9.0, 1e-12);
+        EXPECT_LT(d16::directionError(dir), 1e-9);
+    }
+    std::cout << "D16 three starts all reach 9 and the same direction" << std::endl;
+}

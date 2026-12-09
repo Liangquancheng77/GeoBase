@@ -162,6 +162,7 @@ public:
     static Vector3 fitLineByQR(const Matrix3& a, const Vector3& b, long long& ops);
 
 
+
     // 造一个对称矩阵：主对角全是 diag，其余格子全是 off；这族矩阵的主方向能手算出来。
     static Matrix3 stretchMatrix(double diag, double off);
 
