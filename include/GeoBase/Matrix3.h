@@ -178,6 +178,40 @@ public:
     // 幂法：一遍遍相乘逼近主方向，交回方向、倍数、轮数、乘除笔数与开方次数；负 1 表示轮数用尽。
     static int powerIteration(const Matrix3& a, const Vector3& guess, Vector3& direction, double& value, double tol, int maxRounds, long long& ops, int& sqrtCount);
 
+
+
+    // 由三维点云造散布矩阵：先算中心，再把每个点减去中心后的外积累加，最后除以点数。
+    static Matrix3 scatterFromPoints(const Vector3* points, int count);
+
+    // 量「还没消干净」：上三角三个非对角格里，绝对值最大的那一格。
+    static double offDiagonalMax(const Matrix3& a);
+
+    // 一次平面旋转：把选好的 (p,q) 那一格消成 0，方向矩阵的列跟着转；sqrtCount 累加开方次数。
+    static void rotatePair(Matrix3& a, Matrix3& vectors, int p, int q, int& sqrtCount);
+
+    // 用一次次平面旋转把对称矩阵彻底拆开：交回三个倍数（从大到小）和三根方向（按列摆）；负 1 表示轮数用尽。
+    static int symmetricEigen(const Matrix3& a, Matrix3& vectors, double values[3], double tol, int maxRounds, int& sqrtCount);
+
+    // 量「拆得对不对」：把方向和倍数乘回去，与原矩阵逐格比，取最大绝对差。
+    static double reconstructionResidual(const Matrix3& a, const Matrix3& vectors, const double values[3]);
+
+
+
+    // 造 A 的转置乘 A（Gram 矩阵）：对称，第 i 行第 j 列是 A 的第 i 列与第 j 列点乘。
+    static Matrix3 gramMatrix(const Matrix3& a);
+
+    // 从 Gram 矩阵的三个倍数开方得拉伸倍数；负数钳到 0，开方单独计数。
+    static void singularValuesFromGram(const double values[3], double sigma[3], int& sqrtCount);
+
+    // 另一边的三根方向不用再分解：第 j 列等于 A 乘 V 的第 j 列，再除以第 j 个拉伸倍数。
+    static void leftVectorsFromGram(const Matrix3& a, const Matrix3& right, const double sigma[3], Matrix3& left);
+
+    // 奇异值分解主函数：只转一边，交回左边方向、三个排好序的拉伸倍数、右边方向与轮数；负 1 表示轮数用尽。
+    static int svdByGram(const Matrix3& a, Matrix3& left, double sigma[3], Matrix3& right, double tol, int maxRounds, int& sqrtCount);
+
+    // 量「乘回去差多少」：按 A 等于 U 乘 Σ 乘 V 的转置重建，与原矩阵九格逐个比，取最大绝对差。
+    static double svdReconstructionResidual(const Matrix3& a, const Matrix3& left, const double sigma[3], const Matrix3& right);
+
 };
 
 //欧拉角

@@ -387,3 +387,387 @@ TEST(Day16Power, DifferentGuessesSameDominant) {
     }
     std::cout << "D16 three starts all reach 9 and the same direction" << std::endl;
 }
+
+
+
+namespace d17 {
+
+    // 造四个三维点：中心刚好在原点，x 与 y 摊得开，z 只上下各 1，像一层薄云。
+    void fourPoints(Vector3 pts[4]) {
+        pts[0] = Vector3(3.0, 1.0, 1.0);
+        pts[1] = Vector3(-3.0, -1.0, 1.0);
+        pts[2] = Vector3(1.0, 3.0, -1.0);
+        pts[3] = Vector3(-1.0, -3.0, -1.0);
+    }
+
+    // 手算主方向：点云最分散的那根，xy 平面对角线方向，长度调成 1。
+    Vector3 handMainDirection() {
+        double t = 1.0 / std::sqrt(2.0);
+        return Vector3(t, t, 0.0);
+    }
+
+    // 手算次方向：与主方向垂直、也在 xy 平面内，长度调成 1。
+    Vector3 handSecondDirection() {
+        double t = 1.0 / std::sqrt(2.0);
+        return Vector3(t, -t, 0.0);
+    }
+
+    // 手算法向：z 轴方向，是点云最不分散的那根，也就是拟合平面的法向。
+    Vector3 handNormal() {
+        return Vector3(0.0, 0.0, 1.0);
+    }
+
+    // 把方向矩阵的第 j 列取成一根三维方向，方便交给第 16 天的尺子量。
+    Vector3 column(const Matrix3& v, int j) {
+        return Vector3(v.m[0][j], v.m[1][j], v.m[2][j]);
+    }
+
+    // 量两根方向是不是同一根：点积的绝对值接近 1 就是，允许整根反号。
+    double directionAgreement(const Vector3& x, const Vector3& y) {
+        double d = (x.x * y.x + x.y * y.y) + x.z * y.z;
+        return std::fabs(d);
+    }
+
+} // namespace d17
+
+// 第一题：先核对点云、散布矩阵和手算尺子，这一题不跑今天的旋转分解。
+TEST(Day17Jacobi, HandRulersFirst) {
+    Vector3 pts[4];
+    d17::fourPoints(pts);
+    Matrix3 c = Matrix3::scatterFromPoints(pts, 4);
+    // 四点中心在原点，散布矩阵 C = 〔5 3 0；3 5 0；0 0 1〕。
+    EXPECT_NEAR(c.m[0][0], 5.0, 1e-15);
+    EXPECT_NEAR(c.m[0][1], 3.0, 1e-15);
+    EXPECT_NEAR(c.m[0][2], 0.0, 1e-15);
+    EXPECT_NEAR(c.m[2][2], 1.0, 1e-15);
+    EXPECT_NEAR(c.determinant(), 16.0, 1e-12);
+    EXPECT_NEAR(c.m[0][0] + c.m[1][1] + c.m[2][2], 11.0, 1e-15);
+    EXPECT_NEAR(Matrix3::rowSumNorm(c), 8.0, 1e-15);
+    EXPECT_NEAR(Matrix3::conditionNumberByRowSum(c), 8.0, 1e-12);
+    EXPECT_NEAR(Matrix3::offDiagonalMax(c), 3.0, 1e-15);
+    // 手算三根方向和三个倍数，用第 16 天现成的两把尺子独立量一遍。
+    long long o = 0;
+    Vector3 u1 = d17::handMainDirection();
+    Vector3 u2 = d17::handSecondDirection();
+    Vector3 n3 = d17::handNormal();
+    EXPECT_NEAR(Matrix3::stretchFactor(c, u1, o), 8.0, 1e-12);
+    EXPECT_NEAR(Matrix3::stretchFactor(c, u2, o), 2.0, 1e-12);
+    EXPECT_NEAR(Matrix3::stretchFactor(c, n3, o), 1.0, 1e-12);
+    EXPECT_NEAR(Matrix3::eigenResidual(c, u1, 8.0, o), 0.0, 1e-12);
+    EXPECT_NEAR(Matrix3::eigenResidual(c, u2, 2.0, o), 0.0, 1e-12);
+    EXPECT_NEAR(Matrix3::eigenResidual(c, n3, 1.0, o), 0.0, 1e-12);
+    std::cout << "D17 hand rulers: det = " << c.determinant()
+        << " off = " << Matrix3::offDiagonalMax(c) << std::endl;
+}
+
+// 第二题：只转一次，核对 45 度、非对角归零、对角变成 2 和 8、开方两次。
+TEST(Day17Jacobi, OneRotationKillsOffDiagonal) {
+    Vector3 pts[4];
+    d17::fourPoints(pts);
+    Matrix3 w = Matrix3::scatterFromPoints(pts, 4);
+    Matrix3 v;
+    v.setIdentity();
+    int sq = 0;
+    Matrix3::rotatePair(w, v, 0, 1, sq);
+    EXPECT_EQ(sq, 2);
+    EXPECT_NEAR(w.m[0][1], 0.0, 1e-15);
+    EXPECT_NEAR(w.m[0][0], 2.0, 1e-12);
+    EXPECT_NEAR(w.m[1][1], 8.0, 1e-12);
+    EXPECT_NEAR(w.m[2][2], 1.0, 1e-12);
+    EXPECT_NEAR(Matrix3::offDiagonalMax(w), 0.0, 1e-15);
+    // 方向矩阵两列正好对应 45 度旋转后的两根手算方向。
+    EXPECT_NEAR(d17::directionAgreement(d17::column(v, 0), d17::handSecondDirection()), 1.0, 1e-12);
+    EXPECT_NEAR(d17::directionAgreement(d17::column(v, 1), d17::handMainDirection()), 1.0, 1e-12);
+    std::cout << "D17 one rotation: c = s = " << std::sqrt(0.5)
+        << " sqrt = " << sq << std::endl;
+}
+
+// 第三题：跑主函数，核对 1 轮、2 次开方、三个倍数 8 和 2 和 1、三根方向。
+TEST(Day17Jacobi, FullDecompositionOfPointCloud) {
+    Vector3 pts[4];
+    d17::fourPoints(pts);
+    Matrix3 c = Matrix3::scatterFromPoints(pts, 4);
+    Matrix3 v;
+    double vals[3] = { 0.0, 0.0, 0.0 };
+    int sq = 0;
+    int rounds = Matrix3::symmetricEigen(c, v, vals, 1e-14, 50, sq);
+    EXPECT_EQ(rounds, 1);
+    EXPECT_EQ(sq, 2);
+    EXPECT_NEAR(vals[0], 8.0, 1e-12);
+    EXPECT_NEAR(vals[1], 2.0, 1e-12);
+    EXPECT_NEAR(vals[2], 1.0, 1e-12);
+    EXPECT_NEAR(d17::directionAgreement(d17::column(v, 0), d17::handMainDirection()), 1.0, 1e-12);
+    EXPECT_NEAR(d17::directionAgreement(d17::column(v, 1), d17::handSecondDirection()), 1.0, 1e-12);
+    EXPECT_NEAR(d17::directionAgreement(d17::column(v, 2), d17::handNormal()), 1.0, 1e-12);
+    // 最大那根是主方向，最小那根是法向；第 16 天幂法只能给最大那根。
+    EXPECT_GT(vals[0], vals[2]);
+    long long o = 0;
+    EXPECT_NEAR(Matrix3::eigenResidual(c, d17::column(v, 0), vals[0], o), 0.0, 1e-12);
+    EXPECT_NEAR(Matrix3::eigenResidual(c, d17::column(v, 2), vals[2], o), 0.0, 1e-12);
+    std::cout << "D17 cloud: rounds = " << rounds << " values = "
+        << vals[0] << " " << vals[1] << " " << vals[2] << std::endl;
+}
+
+// 第四题：把方向和倍数乘回去还原原矩阵，再核对行列式与迹这两把独立尺子。
+TEST(Day17Jacobi, ReconstructOriginalMatrix) {
+    Vector3 pts[4];
+    d17::fourPoints(pts);
+    Matrix3 c = Matrix3::scatterFromPoints(pts, 4);
+    Matrix3 v;
+    double vals[3] = { 0.0, 0.0, 0.0 };
+    int sq = 0;
+    int rounds = Matrix3::symmetricEigen(c, v, vals, 1e-14, 50, sq);
+    EXPECT_EQ(rounds, 1);
+    EXPECT_LT(Matrix3::reconstructionResidual(c, v, vals), 1e-12);
+    // 三个倍数相乘等于行列式 16，相加等于迹 11；这两把尺子不靠今天的函数。
+    EXPECT_NEAR(vals[0] * vals[1] * vals[2], 16.0, 1e-12);
+    EXPECT_NEAR(vals[0] + vals[1] + vals[2], 11.0, 1e-12);
+    // 三根方向两两垂直。
+    Vector3 c0 = d17::column(v, 0);
+    Vector3 c1 = d17::column(v, 1);
+    Vector3 c2 = d17::column(v, 2);
+    EXPECT_NEAR(c0.x * c1.x + c0.y * c1.y + c0.z * c1.z, 0.0, 1e-12);
+    EXPECT_NEAR(c0.x * c2.x + c0.y * c2.y + c0.z * c2.z, 0.0, 1e-12);
+    EXPECT_NEAR(c1.x * c2.x + c1.y * c2.y + c1.z * c2.z, 0.0, 1e-12);
+    std::cout << "D17 reconstruct error = "
+        << Matrix3::reconstructionResidual(c, v, vals) << std::endl;
+}
+
+// 第五题：同一个矩阵上，第 16 天幂法只给一根最大方向，今天给三根含法向。
+TEST(Day17Jacobi, PowerMethodGivesOnlyOneDirection) {
+    Vector3 pts[4];
+    d17::fourPoints(pts);
+    Matrix3 c = Matrix3::scatterFromPoints(pts, 4);
+    Vector3 dir = Vector3(0.0, 0.0, 0.0);
+    double value = 0.0;
+    long long ops = 0;
+    int sqp = 0;
+    int pr = Matrix3::powerIteration(c, Vector3(2.0, 3.0, 4.0), dir, value, 1e-10, 200, ops, sqp);
+    EXPECT_EQ(pr, 16);
+    EXPECT_NEAR(value, 8.0, 1e-10);
+    EXPECT_NEAR(d17::directionAgreement(dir, d17::handMainDirection()), 1.0, 1e-9);
+    // 幂法给出的方向和法向几乎垂直：它拿不到最小倍数那根。
+    EXPECT_LT(d17::directionAgreement(dir, d17::handNormal()), 1e-9);
+    Matrix3 v;
+    double vals[3] = { 0.0, 0.0, 0.0 };
+    int sq = 0;
+    int rounds = Matrix3::symmetricEigen(c, v, vals, 1e-14, 50, sq);
+    EXPECT_EQ(rounds, 1);
+    EXPECT_NEAR(d17::directionAgreement(d17::column(v, 2), d17::handNormal()), 1.0, 1e-12);
+    std::cout << "D17 power gives one direction, rotations give three" << std::endl;
+}
+
+// 第六题：换第 16 天九个格子全非零的矩阵，要转好几轮，核对 9、3、3 和重建残差。
+TEST(Day17Jacobi, SeveralRoundsForFullMatrix) {
+    Matrix3 a = Matrix3::stretchMatrix(5.0, 2.0);
+    Matrix3 v;
+    double vals[3] = { 0.0, 0.0, 0.0 };
+    int sq = 0;
+    int rounds = Matrix3::symmetricEigen(a, v, vals, 1e-14, 50, sq);
+    EXPECT_EQ(rounds, 2);
+    EXPECT_EQ(sq, 4);
+    EXPECT_NEAR(vals[0], 9.0, 1e-12);
+    EXPECT_NEAR(vals[1], 3.0, 1e-12);
+    EXPECT_NEAR(vals[2], 3.0, 1e-12);
+    EXPECT_NEAR(a.determinant(), 81.0, 1e-9);
+    EXPECT_NEAR(vals[0] * vals[1] * vals[2], 81.0, 1e-9);
+    EXPECT_NEAR(vals[0] + vals[1] + vals[2], 15.0, 1e-12);
+    EXPECT_LT(Matrix3::reconstructionResidual(a, v, vals), 1e-12);
+    // 主方向和手算的 (1,1,1) 除以根号 3 是同一根。
+    double t = 1.0 / std::sqrt(3.0);
+    Vector3 hand = Vector3(t, t, t);
+    EXPECT_NEAR(d17::directionAgreement(d17::column(v, 0), hand), 1.0, 1e-12);
+    std::cout << "D17 full matrix: rounds = " << rounds
+        << " sqrt = " << sq << " values = "
+        << vals[0] << " " << vals[1] << " " << vals[2] << std::endl;
+}
+
+
+
+// 第三周 Day15 到 Day21 共用这一个测试文件，今天照样只往末尾追加。
+namespace d18 {
+
+    // 造今天的主例子：一个非对称的三维变换，九个格子都是整数。
+    Matrix3 mainMatrix() {
+        Matrix3 a = Matrix3(0.0);
+        a.m[0][0] = 4.0;  a.m[0][1] = -3.0; a.m[0][2] = 0.0;
+        a.m[1][0] = 6.0;  a.m[1][1] = 8.0;  a.m[1][2] = 0.0;
+        a.m[2][0] = 0.0;  a.m[2][1] = 0.0;  a.m[2][2] = 2.0;
+        return a;
+    }
+
+    // 造对照例子：对称，但直接分解会出现负倍数。
+    Matrix3 signedMatrix() {
+        Matrix3 b = Matrix3(0.0);
+        b.m[0][0] = 1.0;  b.m[0][1] = 2.0;  b.m[0][2] = 0.0;
+        b.m[1][0] = 2.0;  b.m[1][1] = 1.0;  b.m[1][2] = 0.0;
+        b.m[2][0] = 0.0;  b.m[2][1] = 0.0;  b.m[2][2] = -2.0;
+        return b;
+    }
+
+    // 造秩亏边界：主例子第三行第三列改成 0，第三个拉伸倍数就是 0。
+    Matrix3 rankDeficientMatrix() {
+        Matrix3 r = mainMatrix();
+        r.m[2][2] = 0.0;
+        return r;
+    }
+
+    // 取方向矩阵的第 j 列，当成一根三维方向。
+    Vector3 column(const Matrix3& m, int j) {
+        return Vector3(m.m[0][j], m.m[1][j], m.m[2][j]);
+    }
+
+    // 量两根方向是不是同一根：点积绝对值接近 1 即可，允许整根反号。
+    double directionAgreement(const Vector3& x, const Vector3& y) {
+        double d = (x.x * y.x + x.y * y.y) + x.z * y.z;
+        return std::fabs(d);
+    }
+
+    // 量三列离「两两垂直且单位长」差多少：九个内积里离目标最偏的那个。
+    double orthogonalityGap(const Matrix3& m) {
+        double worst = 0.0;
+        for (int i = 0; i < 3; ++i) {
+            for (int j = 0; j < 3; ++j) {
+                Vector3 ci = column(m, i);
+                Vector3 cj = column(m, j);
+                double d = (ci.x * cj.x + ci.y * cj.y) + ci.z * cj.z;
+                double target = (i == j) ? 1.0 : 0.0;
+                double gap = std::fabs(d - target);
+                if (gap > worst) worst = gap;
+            }
+        }
+        return worst;
+    }
+
+    // 手算的三个拉伸倍数：写在纸上，不调用今天任何新函数。
+    Vector3 handStretch() {
+        return Vector3(10.0, 5.0, 2.0);
+    }
+
+    // 手算的左边第 j 根方向：第 0 根 (0,1,0)，第 1 根 (1,0,0)，第 2 根 (0,0,1)。
+    Vector3 handLeft(int j) {
+        if (j == 0) return Vector3(0.0, 1.0, 0.0);
+        if (j == 1) return Vector3(1.0, 0.0, 0.0);
+        return Vector3(0.0, 0.0, 1.0);
+    }
+
+} // namespace d18
+
+//第一题：手算尺子先行。九个格子、行列式、行和范数、三个拉伸倍数的连乘，都不靠今天的新函数。
+TEST(Day18SVD, HandRulersFirst) {
+    Matrix3 a = d18::mainMatrix();
+    EXPECT_NEAR(a.m[0][0], 4.0, 1e-12);
+    EXPECT_NEAR(a.m[0][1], -3.0, 1e-12);
+    EXPECT_NEAR(a.m[1][0], 6.0, 1e-12);
+    EXPECT_NEAR(a.m[1][1], 8.0, 1e-12);
+    EXPECT_NEAR(a.m[2][2], 2.0, 1e-12);
+    EXPECT_NEAR(a.determinant(), 100.0, 1e-12);
+    EXPECT_NEAR(Matrix3::rowSumNorm(a), 14.0, 1e-12);
+    Vector3 s = d18::handStretch();
+    EXPECT_NEAR((s.x * s.y) * s.z, 100.0, 1e-12);
+    std::cout << "D18 hand rulers: det = " << a.determinant()
+        << " rowSum = " << Matrix3::rowSumNorm(a) << std::endl;
+}
+
+// 第二题：Gram 矩阵对称，九个格子与手算的 52、36、73、4 对上，非对角最大是 36。
+TEST(Day18SVD, GramMatrixFromColumns) {
+    Matrix3 a = d18::mainMatrix();
+    Matrix3 g = Matrix3::gramMatrix(a);
+    EXPECT_NEAR(g.m[0][0], 52.0, 1e-12);
+    EXPECT_NEAR(g.m[0][1], 36.0, 1e-12);
+    EXPECT_NEAR(g.m[1][0], 36.0, 1e-12);
+    EXPECT_NEAR(g.m[1][1], 73.0, 1e-12);
+    EXPECT_NEAR(g.m[2][2], 4.0, 1e-12);
+    EXPECT_NEAR(g.determinant(), 10000.0, 1e-9);
+    EXPECT_NEAR(Matrix3::offDiagonalMax(g), 36.0, 1e-12);
+    std::cout << "D18 gram: det = " << g.determinant()
+        << " trace = " << (g.m[0][0] + g.m[1][1]) + g.m[2][2] << std::endl;
+}
+
+// 第三题：一次一般角旋转，三个拉伸倍数从大到小排成 10、5、2；开方共 5 次。
+TEST(Day18SVD, OneGeneralRotationGivesSortedStretchValues) {
+    Matrix3 a = d18::mainMatrix();
+    Matrix3 u = Matrix3(0.0);
+    Matrix3 v = Matrix3(0.0);
+    double sigma[3] = { 0.0, 0.0, 0.0 };
+    int sq = 0;
+    int rounds = Matrix3::svdByGram(a, u, sigma, v, 1e-14, 50, sq);
+    EXPECT_EQ(rounds, 1);
+    EXPECT_EQ(sq, 5);
+    EXPECT_NEAR(sigma[0], 10.0, 1e-12);
+    EXPECT_NEAR(sigma[1], 5.0, 1e-12);
+    EXPECT_NEAR(sigma[2], 2.0, 1e-12);
+    EXPECT_GE(sigma[0], sigma[1]);
+    EXPECT_GE(sigma[1], sigma[2]);
+    Vector3 hand = d18::handStretch();
+    EXPECT_NEAR(sigma[0], hand.x, 1e-12);
+    EXPECT_NEAR(sigma[1], hand.y, 1e-12);
+    EXPECT_NEAR(sigma[2], hand.z, 1e-12);
+    std::cout << "D18 svd: rounds = " << rounds << " sqrt = " << sq
+        << " sigma = " << sigma[0] << " " << sigma[1] << " " << sigma[2] << std::endl;
+}
+
+// 第四题：另一边不用再分解。U 的三列与手算方向对上，U 与 V 的三列都两两垂直且单位长。
+TEST(Day18SVD, LeftVectorsNeedNoSecondRotation) {
+    Matrix3 a = d18::mainMatrix();
+    Matrix3 u = Matrix3(0.0);
+    Matrix3 v = Matrix3(0.0);
+    double sigma[3] = { 0.0, 0.0, 0.0 };
+    int sq = 0;
+    Matrix3::svdByGram(a, u, sigma, v, 1e-14, 50, sq);
+    for (int j = 0; j < 3; ++j) {
+        EXPECT_NEAR(d18::directionAgreement(d18::column(u, j), d18::handLeft(j)), 1.0, 1e-12);
+    }
+    EXPECT_LT(d18::orthogonalityGap(u), 1e-12);
+    EXPECT_LT(d18::orthogonalityGap(v), 1e-12);
+    std::cout << "D18 orthogonality: U = " << d18::orthogonalityGap(u)
+        << " V = " << d18::orthogonalityGap(v) << std::endl;
+}
+
+// 第五题：乘回去。重建残差按九个格子逐个比，理想是 0；三个拉伸倍数连乘等于 det A 的绝对值。
+TEST(Day18SVD, ReconstructOriginalMatrix) {
+    Matrix3 a = d18::mainMatrix();
+    Matrix3 u = Matrix3(0.0);
+    Matrix3 v = Matrix3(0.0);
+    double sigma[3] = { 0.0, 0.0, 0.0 };
+    int sq = 0;
+    Matrix3::svdByGram(a, u, sigma, v, 1e-14, 50, sq);
+    double res = Matrix3::svdReconstructionResidual(a, u, sigma, v);
+    EXPECT_LT(res, 1e-12);
+    EXPECT_NEAR((sigma[0] * sigma[1]) * sigma[2], 100.0, 1e-12);
+    std::cout << "D18 reconstruction residual = " << res << std::endl;
+}
+
+// 第六题：两类边界。对称但带负倍数的 B，直接分解给 3、−1、−2，今天给 3、2、1；// 秩亏的 R 第三个拉伸倍数是 0，对应那列明确留 0，怎么处理留给第 19 天。
+TEST(Day18SVD, BoundaryCasesAndNegativeStretch) {
+    Matrix3 b = d18::signedMatrix();
+    Matrix3 vb = Matrix3(0.0);
+    double direct[3] = { 0.0, 0.0, 0.0 };
+    int sqb = 0;
+    Matrix3::symmetricEigen(b, vb, direct, 1e-14, 50, sqb);
+    EXPECT_NEAR(direct[0], 3.0, 1e-12);
+    EXPECT_NEAR(direct[1], -1.0, 1e-12);
+    EXPECT_NEAR(direct[2], -2.0, 1e-12);
+    Matrix3 ub = Matrix3(0.0);
+    Matrix3 wb = Matrix3(0.0);
+    double sb[3] = { 0.0, 0.0, 0.0 };
+    int sq = 0;
+    int rounds = Matrix3::svdByGram(b, ub, sb, wb, 1e-14, 50, sq);
+    EXPECT_EQ(rounds, 1);
+    EXPECT_NEAR(sb[0], 3.0, 1e-12);
+    EXPECT_NEAR(sb[1], 2.0, 1e-12);
+    EXPECT_NEAR(sb[2], 1.0, 1e-12);
+    EXPECT_LT(Matrix3::svdReconstructionResidual(b, ub, sb, wb), 1e-12);
+    Matrix3 r = d18::rankDeficientMatrix();
+    Matrix3 ur = Matrix3(0.0);
+    Matrix3 wr = Matrix3(0.0);
+    double sr[3] = { 0.0, 0.0, 0.0 };
+    int sqr = 0;
+    Matrix3::svdByGram(r, ur, sr, wr, 1e-14, 50, sqr);
+    EXPECT_NEAR(sr[2], 0.0, 1e-12);
+    EXPECT_NEAR(ur.m[0][2], 0.0, 1e-12);
+    EXPECT_NEAR(ur.m[1][2], 0.0, 1e-12);
+    EXPECT_NEAR(ur.m[2][2], 0.0, 1e-12);
+    std::cout << "D18 boundary: direct = " << direct[0] << " " << direct[1] << " " << direct[2]
+        << " sigma = " << sb[0] << " " << sb[1] << " " << sb[2] << std::endl;
+}

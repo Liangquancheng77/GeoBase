@@ -1152,3 +1152,244 @@ int Matrix3::powerIteration(const Matrix3& a, const Vector3& guess, Vector3& dir
     }
     return rounds;
 }
+
+
+
+// 由三维点云造散布矩阵：先算中心，再把每个点减去中心后的外积累加，最后除以点数。
+Matrix3 Matrix3::scatterFromPoints(const Vector3* points, int count) {
+    double center[3] = { 0.0, 0.0, 0.0 };
+    for (int i = 0; i < count; ++i) {
+        center[0] = center[0] + points[i].x;
+        center[1] = center[1] + points[i].y;
+        center[2] = center[2] + points[i].z;
+    }
+    double div = 1.0 / static_cast<double>(count);
+    for (int t = 0; t < 3; ++t) {
+        center[t] = center[t] * div;
+    }
+    Matrix3 s = Matrix3(0.0);
+    for (int i = 0; i < count; ++i) {
+        double d[3] = { points[i].x - center[0], points[i].y - center[1], points[i].z - center[2] };
+        for (int p = 0; p < 3; ++p) {
+            for (int q = 0; q < 3; ++q) {
+                s.m[p][q] = s.m[p][q] + d[p] * d[q];
+            }
+        }
+    }
+    for (int p = 0; p < 3; ++p) {
+        for (int q = 0; q < 3; ++q) {
+            s.m[p][q] = s.m[p][q] * div;
+        }
+    }
+    return s;
+}
+
+// 量「还没消干净」：上三角三个非对角格里，绝对值最大的那一格。
+double Matrix3::offDiagonalMax(const Matrix3& a) {
+    double best = std::fabs(a.m[0][1]);
+    double v = std::fabs(a.m[0][2]);
+    if (v > best) best = v;
+    v = std::fabs(a.m[1][2]);
+    if (v > best) best = v;
+    return best;
+}
+
+// 一次平面旋转：把 (p,q) 那一格消成 0，其余行列和方向矩阵跟着同一个旋转走。
+void Matrix3::rotatePair(Matrix3& a, Matrix3& vectors, int p, int q, int& sqrtCount) {
+    double off = a.m[p][q];
+    double app = a.m[p][p];
+    double aqq = a.m[q][q];
+    // 转角由两格对角和这一格非对角算出；两格对角相等时 theta 为 0，转角正好 45 度。
+    double theta = 0.5 * (aqq - app) / off;
+    // t 是转角的正切，用这个写法躲开两个接近数相减，接第 5 天的老毛病。
+    double den = std::fabs(theta) + std::sqrt(theta * theta + 1.0);
+    ++sqrtCount;
+    double t = (theta >= 0.0 ? 1.0 : -1.0) / den;
+    // c 是转角的余弦，s 是正弦；旋转保持长度不变，开方按第 10 天口径单独计数。
+    double c = 1.0 / std::sqrt(t * t + 1.0);
+    ++sqrtCount;
+    double s = t * c;
+    // 两格对角分别减去、加上同一个量，这一格非对角直接归零。
+    double h = t * off;
+    a.m[p][p] = app - h;
+    a.m[q][q] = aqq + h;
+    a.m[p][q] = 0.0;
+    a.m[q][p] = 0.0;
+    // 第三个方向上的两格也跟着转，先存旧值再写回，保持对称。
+    for (int k = 0; k < 3; ++k) {
+        if (k == p || k == q) continue;
+        double akp = a.m[k][p];
+        double akq = a.m[k][q];
+        a.m[k][p] = c * akp - s * akq;
+        a.m[p][k] = a.m[k][p];
+        a.m[k][q] = s * akp + c * akq;
+        a.m[q][k] = a.m[k][q];
+    }
+    // 三根方向按列摆放，也跟着同一个旋转走。
+    for (int k = 0; k < 3; ++k) {
+        double vkp = vectors.m[k][p];
+        double vkq = vectors.m[k][q];
+        vectors.m[k][p] = c * vkp - s * vkq;
+        vectors.m[k][q] = s * vkp + c * vkq;
+    }
+}
+
+// 用一次次平面旋转把对称矩阵彻底拆开：对角就是三个倍数，方向矩阵的列就是三根方向。
+int Matrix3::symmetricEigen(const Matrix3& a, Matrix3& vectors, double values[3], double tol, int maxRounds, int& sqrtCount) {
+    sqrtCount = 0;
+    Matrix3 w = a;
+    vectors.setIdentity();
+    int rounds = -1;
+    for (int k = 0; k < maxRounds; ++k) {
+        // 每轮先挑上三角里绝对值最大的那一对，转掉它。
+        int p = 0;
+        int q = 1;
+        double best = std::fabs(w.m[0][1]);
+        double v = std::fabs(w.m[0][2]);
+        if (v > best) { p = 0; q = 2; best = v; }
+        v = std::fabs(w.m[1][2]);
+        if (v > best) { p = 1; q = 2; best = v; }
+        if (best <= tol) { rounds = k; break; }
+        rotatePair(w, vectors, p, q, sqrtCount);
+    }
+    // 轮数用尽就明确报出：方向和倍数全部清零，不留下半截结果。
+    if (rounds < 0) {
+        vectors = Matrix3(0.0);
+        values[0] = 0.0;
+        values[1] = 0.0;
+        values[2] = 0.0;
+        return -1;
+    }
+    values[0] = w.m[0][0];
+    values[1] = w.m[1][1];
+    values[2] = w.m[2][2];
+    // 把三个倍数从大到小排好，方向矩阵的列跟着换位置；手写比较交换，不用额外头文件。
+    for (int i = 0; i < 2; ++i) {
+        for (int j = i + 1; j < 3; ++j) {
+            if (values[j] > values[i]) {
+                double tv = values[i];
+                values[i] = values[j];
+                values[j] = tv;
+                for (int r = 0; r < 3; ++r) {
+                    double tc = vectors.m[r][i];
+                    vectors.m[r][i] = vectors.m[r][j];
+                    vectors.m[r][j] = tc;
+                }
+            }
+        }
+    }
+    return rounds;
+}
+
+// 量「拆得对不对」：先算 V 乘对角，再乘 V 的转置，与原矩阵逐格比，取最大绝对差。
+double Matrix3::reconstructionResidual(const Matrix3& a, const Matrix3& vectors, const double values[3]) {
+    double tmp[3][3];
+    for (int i = 0; i < 3; ++i) {
+        for (int k = 0; k < 3; ++k) {
+            tmp[i][k] = vectors.m[i][k] * values[k];
+        }
+    }
+    double worst = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            double s = 0.0;
+            for (int k = 0; k < 3; ++k) {
+                s = s + tmp[i][k] * vectors.m[j][k];
+            }
+            double gap = std::fabs(s - a.m[i][j]);
+            if (gap > worst) worst = gap;
+        }
+    }
+    return worst;
+}
+
+
+
+
+// 造 A 的转置乘 A：第 i 行第 j 列，是 A 的第 i 列和第 j 列逐格相乘再累加。
+// 这样得到的矩阵一定对称，因为第 i 列点乘第 j 列和第 j 列点乘第 i 列是同一个数。
+Matrix3 Matrix3::gramMatrix(const Matrix3& a) {
+    Matrix3 g = Matrix3(0.0);
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            double s = 0.0;
+            for (int k = 0; k < 3; ++k) {
+                s = s + a.m[k][i] * a.m[k][j];
+            }
+            g.m[i][j] = s;
+        }
+    }
+    return g;
+}
+
+// 三个倍数开方就是三个拉伸倍数。A 的转置乘 A 理论上不会有负倍数，
+// 但浮点误差可能给出很小的负数，钳到 0 再开方；开方按第 10 天口径单独计数。
+void Matrix3::singularValuesFromGram(const double values[3], double sigma[3], int& sqrtCount) {
+    sqrtCount = 0;
+    for (int k = 0; k < 3; ++k) {
+        double lam = (values[k] >= 0.0) ? values[k] : 0.0;
+        sigma[k] = std::sqrt(lam);
+        ++sqrtCount;
+    }
+}
+
+// 另一边的三根方向：第 j 列等于 A 乘 V 的第 j 列，再除以第 j 个拉伸倍数。
+// 拉伸倍数为 0 时这一列算不出来，明确留成 0；怎么处理留给第 19 天。
+void Matrix3::leftVectorsFromGram(const Matrix3& a, const Matrix3& right, const double sigma[3], Matrix3& left) {
+    left = Matrix3(0.0);
+    for (int j = 0; j < 3; ++j) {
+        if (sigma[j] == 0.0) continue;
+        double inv = 1.0 / sigma[j];
+        for (int i = 0; i < 3; ++i) {
+            double s = 0.0;
+            for (int k = 0; k < 3; ++k) {
+                s = s + a.m[i][k] * right.m[k][j];
+            }
+            left.m[i][j] = s * inv;
+        }
+    }
+}
+
+// 奇异值分解主函数：只转一边。先造 A 的转置乘 A，交给第 17 天的旋转分解，
+// 得到右边方向 V 与三个倍数；开方得拉伸倍数，再由 A 和 V 直接算出左边方向 U。
+// A 乘 A 的转置一次都不用分解，这就是「只转一边的拆法」。
+int Matrix3::svdByGram(const Matrix3& a, Matrix3& left, double sigma[3], Matrix3& right, double tol, int maxRounds, int& sqrtCount) {
+    Matrix3 g = gramMatrix(a);
+    double values[3] = { 0.0, 0.0, 0.0 };
+    int rounds = symmetricEigen(g, right, values, tol, maxRounds, sqrtCount);
+    // 轮数用尽就明确报出：两边方向和倍数全部清零，不留下半截结果。
+    if (rounds < 0) {
+        left = Matrix3(0.0);
+        sigma[0] = 0.0;
+        sigma[1] = 0.0;
+        sigma[2] = 0.0;
+        return -1;
+    }
+    int extra = 0;
+    singularValuesFromGram(values, sigma, extra);
+    sqrtCount = sqrtCount + extra;
+    leftVectorsFromGram(a, right, sigma, left);
+    return rounds;
+}
+
+// 量「乘回去差多少」：先算 U 乘 Σ，再乘 V 的转置，与原矩阵九个格子逐个比。
+double Matrix3::svdReconstructionResidual(const Matrix3& a, const Matrix3& left, const double sigma[3], const Matrix3& right) {
+    double tmp[3][3];
+    for (int i = 0; i < 3; ++i) {
+        for (int k = 0; k < 3; ++k) {
+            tmp[i][k] = left.m[i][k] * sigma[k];
+        }
+    }
+    double worst = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            double s = 0.0;
+            for (int k = 0; k < 3; ++k) {
+                s = s + tmp[i][k] * right.m[j][k];
+            }
+            double gap = std::fabs(s - a.m[i][j]);
+            if (gap > worst) worst = gap;
+        }
+    }
+    return worst;
+}
