@@ -1393,3 +1393,99 @@ double Matrix3::svdReconstructionResidual(const Matrix3& a, const Matrix3& left,
     }
     return worst;
 }
+
+
+
+
+// 按阈值把三个拉伸倍数换成倒数或 0：严格大于阈值才取倒数，其余直接放 0。
+// σ 等于 0 时不能除，σ 很小时倒数特别大，会把噪声放大，这两种都归到「丢掉」。
+// 交回的 kept 就是保留根数，今天拿它量「丢了多少」。
+void Matrix3::truncatedReciprocal(const double sigma[3], double cutoff, double inv[3], int& kept) {
+    kept = 0;
+    for (int k = 0; k < 3; ++k) {
+        if (sigma[k] > cutoff) {
+            inv[k] = 1.0 / sigma[k];
+            ++kept;
+        }
+        else {
+            inv[k] = 0.0;
+        }
+    }
+}
+
+// 造伪逆矩阵：第 18 天已经把 A 拆成 U 乘 Σ 乘 V 的转置，这里只把 Σ 换成 Σ⁺。
+// Σ⁺ 的第 j 格是 1 除以 σ 的第 j 个，或者 0。第 18 天算不出来的那一列 U，
+// 在 Σ⁺ 里对应的是 0，乘上去整项消失，所以不需要补它——那正是昨天留下的问题。
+Matrix3 Matrix3::pseudoInverseBySVD(const Matrix3& a, double cutoff, double inv[3],
+    int& kept, int& sqrtCount, int& rounds) {
+    Matrix3 u = Matrix3(0.0);
+    Matrix3 v = Matrix3(0.0);
+    double sigma[3] = { 0.0, 0.0, 0.0 };
+    rounds = svdByGram(a, u, sigma, v, 1e-14, 50, sqrtCount);
+    Matrix3 pinv = Matrix3(0.0);
+    // 轮数用尽就明确报出：全部清零，不留下半截结果。
+    if (rounds < 0) {
+        kept = 0;
+        inv[0] = 0.0; inv[1] = 0.0; inv[2] = 0.0;
+        return pinv;
+    }
+    truncatedReciprocal(sigma, cutoff, inv, kept);
+    // A⁺ 的第 i 行第 j 列，等于三根方向各自贡献的和：V 的第 k 列分量乘倒数再乘 U 的第 k 列分量。
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            double s = 0.0;
+            for (int k = 0; k < 3; ++k) {
+                s = s + (v.m[i][k] * inv[k]) * u.m[j][k];
+            }
+            pinv.m[i][j] = s;
+        }
+    }
+    return pinv;
+}
+
+// 解方程 R 乘 x 约等于 b：不必把伪逆矩阵整个摆出来，按三根方向逐根累加即可。
+// 第 k 根方向先量 b 在 U 的第 k 列上投影多少，乘上倒数，再加回 V 的第 k 列那一根。
+// 被丢掉的那些根倒数是 0，整项跳过，一步都不会除以 0。
+Vector3 Matrix3::solveByPseudoInverse(const Matrix3& a, const Vector3& b, double cutoff,
+    int& kept, int& sqrtCount, int& rounds) {
+    Matrix3 u = Matrix3(0.0);
+    Matrix3 v = Matrix3(0.0);
+    double sigma[3] = { 0.0, 0.0, 0.0 };
+    rounds = svdByGram(a, u, sigma, v, 1e-14, 50, sqrtCount);
+    Vector3 x = Vector3(0.0, 0.0, 0.0);
+    if (rounds < 0) {
+        kept = 0;
+        return x;
+    }
+    double inv[3] = { 0.0, 0.0, 0.0 };
+    truncatedReciprocal(sigma, cutoff, inv, kept);
+    for (int k = 0; k < 3; ++k) {
+        if (inv[k] == 0.0) continue;
+        Vector3 uk = Vector3(u.m[0][k], u.m[1][k], u.m[2][k]);
+        double proj = (uk.x * b.x + uk.y * b.y) + uk.z * b.z;
+        double scale = inv[k] * proj;
+        x = x + Vector3(v.m[0][k] * scale, v.m[1][k] * scale, v.m[2][k] * scale);
+    }
+    return x;
+}
+
+// 量残差长度：先算 A 乘 x，减掉想达到的 b，再取这根三维箭头的长度。
+double Matrix3::residualNorm(const Matrix3& a, const Vector3& x, const Vector3& b) {
+    Vector3 r = (a * x) - b;
+    return r.length();
+}
+
+// 验 Penrose 第一条：A 乘 A⁺ 再乘 A 应该和 A 一模一样，九格逐个比取最大绝对差。
+// 这是不靠分解过程自证的独立尺子；中间的 A 乘 A⁺ 同时是往列空间的投影矩阵。
+double Matrix3::pseudoInversePenroseResidual(const Matrix3& a, const Matrix3& pinv) {
+    Matrix3 proj = a * pinv;
+    Matrix3 aaa = proj * a;
+    double worst = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            double gap = std::fabs(aaa.m[i][j] - a.m[i][j]);
+            if (gap > worst) worst = gap;
+        }
+    }
+    return worst;
+}

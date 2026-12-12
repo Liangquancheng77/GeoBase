@@ -212,6 +212,23 @@ public:
     // 量「乘回去差多少」：按 A 等于 U 乘 Σ 乘 V 的转置重建，与原矩阵九格逐个比，取最大绝对差。
     static double svdReconstructionResidual(const Matrix3& a, const Matrix3& left, const double sigma[3], const Matrix3& right);
 
+
+
+    // 按阈值把三个拉伸倍数换成倒数或 0；太小的丢掉，并数出保留几根。
+    static void truncatedReciprocal(const double sigma[3], double cutoff, double inv[3], int& kept);
+
+    // 造伪逆矩阵：复用第 18 天的只转一边拆法，按 V 乘 Σ⁺ 乘 U 的转置 组装，交回轮数与开方次数。
+    static Matrix3 pseudoInverseBySVD(const Matrix3& a, double cutoff, double inv[3], int& kept, int& sqrtCount, int& rounds);
+
+    // 解方程 R 乘 x 约等于 b：不摆出伪逆矩阵，按列累加，交回保留根数与开方次数。
+    static Vector3 solveByPseudoInverse(const Matrix3& a, const Vector3& b, double cutoff, int& kept, int& sqrtCount, int& rounds);
+
+    // 量残差长度：先算 A 乘 x，减掉 b，再取三维长度。
+    static double residualNorm(const Matrix3& a, const Vector3& x, const Vector3& b);
+
+    // 验 Penrose 第一条：A 乘 A⁺ 再乘 A，与 A 九格逐个比，取最大绝对差。
+    static double pseudoInversePenroseResidual(const Matrix3& a, const Matrix3& pinv);
+
 };
 
 //欧拉角

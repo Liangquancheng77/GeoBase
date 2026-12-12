@@ -583,8 +583,6 @@ TEST(Day17Jacobi, SeveralRoundsForFullMatrix) {
 }
 
 
-
-// 第三周 Day15 到 Day21 共用这一个测试文件，今天照样只往末尾追加。
 namespace d18 {
 
     // 造今天的主例子：一个非对称的三维变换，九个格子都是整数。
@@ -738,7 +736,8 @@ TEST(Day18SVD, ReconstructOriginalMatrix) {
     std::cout << "D18 reconstruction residual = " << res << std::endl;
 }
 
-// 第六题：两类边界。对称但带负倍数的 B，直接分解给 3、−1、−2，今天给 3、2、1；// 秩亏的 R 第三个拉伸倍数是 0，对应那列明确留 0，怎么处理留给第 19 天。
+// 第六题：两类边界。对称但带负倍数的 B，直接分解给 3、−1、−2，今天给 3、2、1；
+// 秩亏的 R 第三个拉伸倍数是 0，对应那列明确留 0，怎么处理留给第 19 天。
 TEST(Day18SVD, BoundaryCasesAndNegativeStretch) {
     Matrix3 b = d18::signedMatrix();
     Matrix3 vb = Matrix3(0.0);
@@ -770,4 +769,228 @@ TEST(Day18SVD, BoundaryCasesAndNegativeStretch) {
     EXPECT_NEAR(ur.m[2][2], 0.0, 1e-12);
     std::cout << "D18 boundary: direct = " << direct[0] << " " << direct[1] << " " << direct[2]
         << " sigma = " << sb[0] << " " << sb[1] << " " << sb[2] << std::endl;
+}
+
+
+
+
+namespace d19 {
+
+    // 造秩亏主例子：第 18 天主例子把第三行第三列改成 0，第三个拉伸倍数就是 0。
+    Matrix3 rankDeficientMatrix() {
+        Matrix3 r = Matrix3(0.0);
+        r.m[0][0] = 4.0;  r.m[0][1] = -3.0; r.m[0][2] = 0.0;
+        r.m[1][0] = 6.0;  r.m[1][1] = 8.0;  r.m[1][2] = 0.0;
+        r.m[2][0] = 0.0;  r.m[2][1] = 0.0;  r.m[2][2] = 0.0;
+        return r;
+    }
+
+    // 造小倍数对照：第三行第三列放 0.001，三个拉伸倍数是 10、5、0.001。
+    Matrix3 tinyStretchMatrix() {
+        Matrix3 r = rankDeficientMatrix();
+        r.m[2][2] = 0.001;
+        return r;
+    }
+
+    // 造满秩对照：第 18 天主例子原样，第三行第三列仍是 2，三个拉伸倍数 10、5、2。
+    Matrix3 fullRankMatrix() {
+        Matrix3 r = rankDeficientMatrix();
+        r.m[2][2] = 2.0;
+        return r;
+    }
+
+    // 手算的伪逆九格：左上 2 乘 2 是 1/50 乘〔8 3；−6 4〕，其余补 0；不调用今天任何新函数。
+    Matrix3 handPseudoInverse() {
+        Matrix3 p = Matrix3(0.0);
+        p.m[0][0] = 0.16;  p.m[0][1] = 0.06;
+        p.m[1][0] = -0.12; p.m[1][1] = 0.08;
+        return p;
+    }
+
+    // 手算的三个拉伸倍数，写在纸上：10、5、0。
+    Vector3 handStretch() {
+        return Vector3(10.0, 5.0, 0.0);
+    }
+
+    // 手算的左上 2 乘 2 行列式：4 乘 8 减负 3 乘 6，等于 50。
+    double handMinorDeterminant() {
+        return 50.0;
+    }
+
+    // 量两个三维向量差多远：逐格相减再取长度，用来比「解离真解差多少」。
+    double vectorGap(const Vector3& x, const Vector3& y) {
+        return (x - y).length();
+    }
+
+    // 量九格差多远：两个矩阵逐格相减取最大绝对差，用来对伪逆九格。
+    double matrixGap(const Matrix3& p, const Matrix3& q) {
+        double worst = 0.0;
+        for (int i = 0; i < 3; ++i) {
+            for (int j = 0; j < 3; ++j) {
+                double gap = std::fabs(p.m[i][j] - q.m[i][j]);
+                if (gap > worst) worst = gap;
+            }
+        }
+        return worst;
+    }
+
+} // namespace d19
+
+// 第一题：手算尺子先行。九格、行列式、行和范数、迹、Gram 矩阵，都不靠今天的新函数。
+TEST(Day19PseudoInverse, HandRulersFirst) {
+    Matrix3 r = d19::rankDeficientMatrix();
+    EXPECT_NEAR(r.m[0][0], 4.0, 1e-12);
+    EXPECT_NEAR(r.m[0][1], -3.0, 1e-12);
+    EXPECT_NEAR(r.m[1][0], 6.0, 1e-12);
+    EXPECT_NEAR(r.m[1][1], 8.0, 1e-12);
+    EXPECT_NEAR(r.m[2][2], 0.0, 1e-12);
+    EXPECT_NEAR(r.determinant(), 0.0, 1e-12);
+    EXPECT_NEAR(Matrix3::rowSumNorm(r), 14.0, 1e-12);
+    EXPECT_NEAR((r.m[0][0] + r.m[1][1]) + r.m[2][2], 12.0, 1e-12);
+    Matrix3 g = Matrix3::gramMatrix(r);
+    EXPECT_NEAR(g.m[0][0], 52.0, 1e-12);
+    EXPECT_NEAR(g.m[0][1], 36.0, 1e-12);
+    EXPECT_NEAR(g.m[1][1], 73.0, 1e-12);
+    EXPECT_NEAR(g.m[2][2], 0.0, 1e-12);
+    EXPECT_NEAR(g.determinant(), 0.0, 1e-12);
+    EXPECT_NEAR((g.m[0][0] + g.m[1][1]) + g.m[2][2], 125.0, 1e-12);
+    EXPECT_NEAR(Matrix3::offDiagonalMax(g), 36.0, 1e-12);
+    EXPECT_NEAR(d19::handMinorDeterminant(), 50.0, 1e-12);
+    std::cout << "D19 hand rulers: det = " << r.determinant()
+        << " rowSum = " << Matrix3::rowSumNorm(r) << std::endl;
+}
+
+// 第二题：第 18 天那个算不出来的零列，今天说明为什么不用补。σ 是 10、5、0，U 第三列全 0；
+// 倒数里对应那格也是 0，乘上去整项消失，所以伪逆九格与手算的 2 乘 2 逆补零完全一致。
+TEST(Day19PseudoInverse, ZeroStretchNeedsNoDirection) {
+    Matrix3 r = d19::rankDeficientMatrix();
+    Matrix3 u = Matrix3(0.0);
+    Matrix3 v = Matrix3(0.0);
+    double sigma[3] = { 0.0, 0.0, 0.0 };
+    int sq = 0;
+    Matrix3::svdByGram(r, u, sigma, v, 1e-14, 50, sq);
+    EXPECT_NEAR(sigma[0], 10.0, 1e-12);
+    EXPECT_NEAR(sigma[1], 5.0, 1e-12);
+    EXPECT_NEAR(sigma[2], 0.0, 1e-12);
+    EXPECT_NEAR(u.m[0][2], 0.0, 1e-12);
+    EXPECT_NEAR(u.m[1][2], 0.0, 1e-12);
+    EXPECT_NEAR(u.m[2][2], 0.0, 1e-12);
+    double inv[3] = { 0.0, 0.0, 0.0 };
+    int kept = 0;
+    Matrix3::truncatedReciprocal(sigma, 0.0, inv, kept);
+    EXPECT_EQ(kept, 2);
+    EXPECT_NEAR(inv[0], 0.1, 1e-12);
+    EXPECT_NEAR(inv[1], 0.2, 1e-12);
+    EXPECT_NEAR(inv[2], 0.0, 1e-12);
+    int rounds = 0;
+    int sq2 = 0;
+    Matrix3 pinv = Matrix3::pseudoInverseBySVD(r, 0.0, inv, kept, sq2, rounds);
+    EXPECT_EQ(rounds, 1);
+    EXPECT_EQ(sq2, 5);
+    EXPECT_LT(d19::matrixGap(pinv, d19::handPseudoInverse()), 1e-12);
+    EXPECT_NEAR(pinv.determinant(), 0.0, 1e-12);
+    EXPECT_NEAR((pinv.m[0][0] + pinv.m[1][1]) + pinv.m[2][2], 0.24, 1e-12);
+    std::cout << "D19 pinv: kept = " << kept << " sqrt = " << sq2 << std::endl;
+}
+
+// 第三题：Penrose 性质与投影矩阵。A 乘 A⁺ 该是 diag(1,1,0)，迹 2、行列式 0；
+// 再乘一次 A 该把原矩阵九格原样还回来，最大差约 8.88e-16。
+TEST(Day19PseudoInverse, PenroseAndProjection) {
+    Matrix3 r = d19::rankDeficientMatrix();
+    double inv[3] = { 0.0, 0.0, 0.0 };
+    int kept = 0;
+    int sq = 0;
+    int rounds = 0;
+    Matrix3 pinv = Matrix3::pseudoInverseBySVD(r, 0.0, inv, kept, sq, rounds);
+    Matrix3 proj = r * pinv;
+    EXPECT_NEAR(proj.m[0][0], 1.0, 1e-12);
+    EXPECT_NEAR(proj.m[1][1], 1.0, 1e-12);
+    EXPECT_NEAR(proj.m[2][2], 0.0, 1e-12);
+    EXPECT_NEAR(proj.m[0][1], 0.0, 1e-12);
+    EXPECT_NEAR((proj.m[0][0] + proj.m[1][1]) + proj.m[2][2], 2.0, 1e-12);
+    EXPECT_NEAR(proj.determinant(), 0.0, 1e-12);
+    double pen = Matrix3::pseudoInversePenroseResidual(r, pinv);
+    EXPECT_LT(pen, 1e-12);
+    std::cout << "D19 penrose residual = " << pen << std::endl;
+}
+
+// 第四题：有解但不唯一。b=(1,14,0)，(1,1,0)、(1,1,1)、(1,1,7) 代进去残差都是 0，
+// 伪逆挑的是长度最短的 (1,1,0)；这就是「最讲得通」的第二层意思。
+TEST(Day19PseudoInverse, ConsistentCaseShortestSolution) {
+    Matrix3 r = d19::rankDeficientMatrix();
+    Vector3 b = Vector3(1.0, 14.0, 0.0);
+    int kept = 0;
+    int sq = 0;
+    int rounds = 0;
+    Vector3 x = Matrix3::solveByPseudoInverse(r, b, 0.0, kept, sq, rounds);
+    EXPECT_EQ(kept, 2);
+    EXPECT_NEAR(x.x, 1.0, 1e-12);
+    EXPECT_NEAR(x.y, 1.0, 1e-12);
+    EXPECT_NEAR(x.z, 0.0, 1e-12);
+    EXPECT_LT(Matrix3::residualNorm(r, x, b), 1e-12);
+    Vector3 longer = Vector3(1.0, 1.0, 7.0);
+    EXPECT_LT(Matrix3::residualNorm(r, longer, b), 1e-12);
+    EXPECT_LT(x.length(), longer.length());
+    std::cout << "D19 consistent: x = " << x.x << " " << x.y << " " << x.z
+        << " len = " << x.length() << " longer = " << longer.length() << std::endl;
+}
+
+// 第五题：严格无解。b=(1,14,5) 的第三个分量 5 永远够不着，因为 R 的第三行全是 0；
+// 伪逆仍给 (1,1,0)，残差长度正好 5，残差向量的第三个分量是负 5。
+TEST(Day19PseudoInverse, InconsistentCaseLeastSquares) {
+    Matrix3 r = d19::rankDeficientMatrix();
+    Vector3 b = Vector3(1.0, 14.0, 5.0);
+    int kept = 0;
+    int sq = 0;
+    int rounds = 0;
+    Vector3 x = Matrix3::solveByPseudoInverse(r, b, 0.0, kept, sq, rounds);
+    EXPECT_NEAR(x.x, 1.0, 1e-12);
+    EXPECT_NEAR(x.y, 1.0, 1e-12);
+    EXPECT_NEAR(x.z, 0.0, 1e-12);
+    EXPECT_NEAR(Matrix3::residualNorm(r, x, b), 5.0, 1e-12);
+    Vector3 residual = (r * x) - b;
+    EXPECT_NEAR(residual.z, -5.0, 1e-12);
+    std::cout << "D19 inconsistent: residual = " << Matrix3::residualNorm(r, x, b) << std::endl;
+}
+
+// 第六题：把太小的倍数丢掉。Rε 的第三个倍数是 0.001，b 的第三分量带 0.001 的噪声，
+// 真解是 (1,1,0)。不截断时 1 除以 0.001 把噪声放大成解里的 1；阈值 0.01 丢掉它，// 解回到真解、残差只剩 0.001；阈值 6 把 5 也丢掉，只剩一根，解偏出 0.2。// 末尾拿第 18 天的满秩主例子对照：三根都留，伪逆退化成普通逆，残差 0。
+TEST(Day19PseudoInverse, TinyStretchAndCutoffScan) {
+    Matrix3 re = d19::tinyStretchMatrix();
+    EXPECT_NEAR(re.determinant(), 0.05, 1e-12);
+    Vector3 b = Vector3(1.0, 14.0, 0.001);
+    Vector3 truth = Vector3(1.0, 1.0, 0.0);
+    int k0 = 0, s0 = 0, r0 = 0;
+    Vector3 x0 = Matrix3::solveByPseudoInverse(re, b, 0.0, k0, s0, r0);
+    EXPECT_EQ(k0, 3);
+    EXPECT_NEAR(d19::vectorGap(x0, truth), 1.0, 1e-12);
+    EXPECT_LT(Matrix3::residualNorm(re, x0, b), 1e-12);
+    int k1 = 0, s1 = 0, r1 = 0;
+    Vector3 x1 = Matrix3::solveByPseudoInverse(re, b, 0.01, k1, s1, r1);
+    EXPECT_EQ(k1, 2);
+    EXPECT_LT(d19::vectorGap(x1, truth), 1e-12);
+    EXPECT_NEAR(Matrix3::residualNorm(re, x1, b), 0.001, 1e-12);
+    int k2 = 0, s2 = 0, r2 = 0;
+    Vector3 x2 = Matrix3::solveByPseudoInverse(re, b, 6.0, k2, s2, r2);
+    EXPECT_EQ(k2, 1);
+    EXPECT_NEAR(d19::vectorGap(x2, truth), 0.2, 1e-12);
+    EXPECT_NEAR(x2.x, 0.84, 1e-12);
+    EXPECT_NEAR(x2.y, 1.12, 1e-12);
+    Matrix3 full = d19::fullRankMatrix();
+    double inv[3] = { 0.0, 0.0, 0.0 };
+    int kf = 0, sf = 0, rf = 0;
+    Matrix3 pinv = Matrix3::pseudoInverseBySVD(full, 0.01, inv, kf, sf, rf);
+    EXPECT_EQ(kf, 3);
+    EXPECT_NEAR(pinv.m[2][2], 0.5, 1e-12);
+    EXPECT_LT(Matrix3::pseudoInversePenroseResidual(full, pinv), 1e-12);
+    Vector3 bf = Vector3(1.0, 14.0, 6.0);
+    int kb = 0, sb = 0, rb = 0;
+    Vector3 xf = Matrix3::solveByPseudoInverse(full, bf, 0.01, kb, sb, rb);
+    EXPECT_NEAR(xf.x, 1.0, 1e-12);
+    EXPECT_NEAR(xf.y, 1.0, 1e-12);
+    EXPECT_NEAR(xf.z, 3.0, 1e-12);
+    EXPECT_LT(Matrix3::residualNorm(full, xf, bf), 1e-12);
+    std::cout << "D19 cutoff: kept " << k0 << " " << k1 << " " << k2
+        << " errors " << d19::vectorGap(x0, truth) << " "
+        << d19::vectorGap(x1, truth) << " " << d19::vectorGap(x2, truth) << std::endl;
 }
