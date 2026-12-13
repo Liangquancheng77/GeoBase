@@ -229,6 +229,23 @@ public:
     // 验 Penrose 第一条：A 乘 A⁺ 再乘 A，与 A 九格逐个比，取最大绝对差。
     static double pseudoInversePenroseResidual(const Matrix3& a, const Matrix3& pinv);
 
+
+
+    // 把三个拉伸倍数换成滤波因子 σ/(σ²+μ²)；μ 为 0 时退化成倒数，σ 为 0 时放 0。
+    static void regularizedFactors(const double sigma[3], double mu, double factor[3]);
+
+    // 把三个拉伸倍数换成收缩因子 σ²/(σ²+μ²)，量真解在各根上被保留多少。
+    static void shrinkFactors(const double sigma[3], double mu, double gain[3]);
+
+    // 量加约束后的有效条件数：最大的 σ²+μ² 除以最小的 σ²+μ²，算不动时返回 0。
+    static double regularizedConditionNumber(const double sigma[3], double mu);
+
+    // 解方程：复用第 18 天拆法，三根方向各乘滤波因子后累加，交回轮数与开方次数。
+    static Vector3 solveByTikhonov(const Matrix3& a, const Vector3& b, double mu, int& sqrtCount, int& rounds);
+
+    // 量目标函数：残差平方加上 μ 平方乘解长度平方，解就是让这个数最小的向量。
+    static double regularizedObjective(const Matrix3& a, const Vector3& x, const Vector3& b, double mu);
+
 };
 
 //欧拉角

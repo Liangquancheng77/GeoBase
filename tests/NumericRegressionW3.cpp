@@ -954,7 +954,9 @@ TEST(Day19PseudoInverse, InconsistentCaseLeastSquares) {
 }
 
 // 第六题：把太小的倍数丢掉。Rε 的第三个倍数是 0.001，b 的第三分量带 0.001 的噪声，
-// 真解是 (1,1,0)。不截断时 1 除以 0.001 把噪声放大成解里的 1；阈值 0.01 丢掉它，// 解回到真解、残差只剩 0.001；阈值 6 把 5 也丢掉，只剩一根，解偏出 0.2。// 末尾拿第 18 天的满秩主例子对照：三根都留，伪逆退化成普通逆，残差 0。
+// 真解是 (1,1,0)。不截断时 1 除以 0.001 把噪声放大成解里的 1；阈值 0.01 丢掉它，
+// 解回到真解、残差只剩 0.001；阈值 6 把 5 也丢掉，只剩一根，解偏出 0.2。
+// 末尾拿第 18 天的满秩主例子对照：三根都留，伪逆退化成普通逆，残差 0。
 TEST(Day19PseudoInverse, TinyStretchAndCutoffScan) {
     Matrix3 re = d19::tinyStretchMatrix();
     EXPECT_NEAR(re.determinant(), 0.05, 1e-12);
@@ -993,4 +995,208 @@ TEST(Day19PseudoInverse, TinyStretchAndCutoffScan) {
     std::cout << "D19 cutoff: kept " << k0 << " " << k1 << " " << k2
         << " errors " << d19::vectorGap(x0, truth) << " "
         << d19::vectorGap(x1, truth) << " " << d19::vectorGap(x2, truth) << std::endl;
+}
+
+
+
+
+namespace d20 {
+
+    // 造今天的难算主例子：第 19 天的小倍数矩阵，第三行第三列是 0.001。
+    Matrix3 noisyMatrix() {
+        Matrix3 a = Matrix3(0.0);
+        a.m[0][0] = 4.0;  a.m[0][1] = -3.0; a.m[0][2] = 0.0;
+        a.m[1][0] = 6.0;  a.m[1][1] = 8.0;  a.m[1][2] = 0.0;
+        a.m[2][0] = 0.0;  a.m[2][1] = 0.0;  a.m[2][2] = 0.001;
+        return a;
+    }
+
+    // 造带噪声的右端：A 乘真解是 (1,14,0)，第三分量多出的 0.001 就是噪声。
+    Vector3 noisyRightHand() {
+        return Vector3(1.0, 14.0, 0.001);
+    }
+
+    // 手算真解：把 (1,1,0) 代进 A 乘 x 正好得 (1,14,0)，不含噪声。
+    Vector3 trueSolution() {
+        return Vector3(1.0, 1.0, 0.0);
+    }
+
+    // 手算的三个拉伸倍数：10、5、0.001，写在纸上当独立尺子。
+    void handStretch(double sigma[3]) {
+        sigma[0] = 10.0; sigma[1] = 5.0; sigma[2] = 0.001;
+    }
+
+    // 十档约束强度，从小到大，用来扫误差先降后升。
+    void muGrid(double mus[10]) {
+        mus[0] = 0.0;   mus[1] = 0.001; mus[2] = 0.003; mus[3] = 0.01;
+        mus[4] = 0.03;  mus[5] = 0.1;   mus[6] = 0.3;  mus[7] = 1.0;
+        mus[8] = 3.0;   mus[9] = 10.0;
+    }
+
+    // 量解离真解差多远：逐格相减再取长度，只有拿真解当尺子时才量得出。
+    double gapToTruth(const Vector3& x, const Vector3& truth) {
+        return (x - truth).length();
+    }
+
+    // 手算的不加约束时的有效条件数：10 平方除以 0.001 平方，等于 1 亿。
+    double handUnregularizedCondition() {
+        return 1e8;
+    }
+
+} // namespace d20
+
+// 第一题：手算尺子先行，全用第 4 天与第 18 天现成函数，不碰今天的新函数。
+TEST(Day20Tikhonov, HandRulersFirst) {
+    Matrix3 a = d20::noisyMatrix();
+    EXPECT_NEAR(a.determinant(), 0.05, 1e-12);
+    EXPECT_NEAR(Matrix3::rowSumNorm(a), 14.0, 1e-12);
+    EXPECT_NEAR((a.m[0][0] + a.m[1][1]) + a.m[2][2], 12.001, 1e-12);
+    Matrix3 g = Matrix3::gramMatrix(a);
+    EXPECT_NEAR(g.determinant(), 0.0025, 1e-12);
+    EXPECT_NEAR(Matrix3::offDiagonalMax(g), 36.0, 1e-12);
+    Matrix3 u = Matrix3(0.0);
+    Matrix3 v = Matrix3(0.0);
+    double sigma[3] = { 0.0, 0.0, 0.0 };
+    int sq = 0;
+    int rounds = Matrix3::svdByGram(a, u, sigma, v, 1e-14, 50, sq);
+    double hand[3] = { 0.0, 0.0, 0.0 };
+    d20::handStretch(hand);
+    EXPECT_EQ(rounds, 1);
+    EXPECT_EQ(sq, 5);
+    EXPECT_NEAR(sigma[0], hand[0], 1e-12);
+    EXPECT_NEAR(sigma[1], hand[1], 1e-12);
+    EXPECT_NEAR(sigma[2], hand[2], 1e-15);
+    EXPECT_LT(Matrix3::svdReconstructionResidual(a, u, sigma, v), 1e-12);
+    EXPECT_NEAR(Matrix3::regularizedConditionNumber(hand, 0.0),
+        d20::handUnregularizedCondition(), 1e-3);
+    std::cout << std::setprecision(17);
+    std::cout << "D20 rulers: det " << a.determinant()
+        << " sigma " << sigma[0] << " " << sigma[1] << " " << sigma[2]
+        << " cond0 " << Matrix3::regularizedConditionNumber(hand, 0.0) << std::endl;
+}
+
+// 第二题：滤波因子与收缩因子，钉住「μ 为 0 退回伪逆倒数、μ 变大只压小根」。
+TEST(Day20Tikhonov, FiltersAndShrinks) {
+    double sigma[3] = { 0.0, 0.0, 0.0 };
+    d20::handStretch(sigma);
+    double factor[3] = { 0.0, 0.0, 0.0 };
+    Matrix3::regularizedFactors(sigma, 0.0, factor);
+    double inv[3] = { 0.0, 0.0, 0.0 };
+    int kept = 0;
+    Matrix3::truncatedReciprocal(sigma, 0.0, inv, kept);
+    EXPECT_EQ(kept, 3);
+    EXPECT_NEAR(factor[0], inv[0], 1e-12);
+    EXPECT_NEAR(factor[1], inv[1], 1e-12);
+    EXPECT_NEAR(factor[2], inv[2], 1e-9);
+    double gain[3] = { 0.0, 0.0, 0.0 };
+    Matrix3::shrinkFactors(sigma, 0.0, gain);
+    EXPECT_NEAR(gain[0], 1.0, 1e-12);
+    EXPECT_NEAR(gain[1], 1.0, 1e-12);
+    EXPECT_NEAR(gain[2], 1.0, 1e-12);
+    Matrix3::regularizedFactors(sigma, 0.1, factor);
+    Matrix3::shrinkFactors(sigma, 0.1, gain);
+    EXPECT_NEAR(factor[0], 0.099990001, 1e-9);
+    EXPECT_NEAR(factor[2], 0.099990001, 1e-9);
+    EXPECT_NEAR(gain[0], 0.99990001, 1e-8);
+    EXPECT_LT(gain[2], 1e-3);
+    std::cout << "D20 filters: " << factor[0] << " " << factor[1] << " " << factor[2]
+        << " gains " << gain[0] << " " << gain[1] << " " << gain[2] << std::endl;
+}
+
+// 第三题：有效条件数单调下降，把「加约束换稳定」变成一串可核的数。
+TEST(Day20Tikhonov, ConditionDropsAsConstraintGrows) {
+    double sigma[3] = { 0.0, 0.0, 0.0 };
+    d20::handStretch(sigma);
+    double mus[10] = { 0.0 };
+    d20::muGrid(mus);
+    double prev = 1e30;
+    for (int k = 0; k < 10; ++k) {
+        double c = Matrix3::regularizedConditionNumber(sigma, mus[k]);
+        EXPECT_LT(c, prev);
+        prev = c;
+    }
+    EXPECT_NEAR(Matrix3::regularizedConditionNumber(sigma, 0.0), 1e8, 1e-3);
+    EXPECT_NEAR(Matrix3::regularizedConditionNumber(sigma, 0.1), 1e4, 1.0);
+    std::cout << "D20 cond: mu0 " << Matrix3::regularizedConditionNumber(sigma, 0.0)
+        << " mu0.1 " << Matrix3::regularizedConditionNumber(sigma, 0.1)
+        << " mu10 " << Matrix3::regularizedConditionNumber(sigma, 10.0) << std::endl;
+}
+
+// 第四题：μ 等于 0 时今天的新解法与第 19 天的伪逆解法给同一个解，误差 1。
+TEST(Day20Tikhonov, ZeroConstraintEqualsPseudoInverse) {
+    Matrix3 a = d20::noisyMatrix();
+    Vector3 b = d20::noisyRightHand();
+    Vector3 truth = d20::trueSolution();
+    int sq = 0, rounds = 0, kept = 0;
+    Vector3 x20 = Matrix3::solveByTikhonov(a, b, 0.0, sq, rounds);
+    int sq19 = 0, rounds19 = 0;
+    Vector3 x19 = Matrix3::solveByPseudoInverse(a, b, 0.0, kept, sq19, rounds19);
+    EXPECT_EQ(rounds, 1);
+    EXPECT_EQ(kept, 3);
+    EXPECT_NEAR(x20.x, x19.x, 1e-9);
+    EXPECT_NEAR(x20.y, x19.y, 1e-9);
+    EXPECT_NEAR(x20.z, x19.z, 1e-9);
+    EXPECT_NEAR(x20.z, 1.0, 1e-9);
+    EXPECT_NEAR(d20::gapToTruth(x20, truth), 1.0, 1e-9);
+    EXPECT_LT(Matrix3::residualNorm(a, x20, b), 1e-12);
+    std::cout << "D20 mu0: x " << x20.x << " " << x20.y << " " << x20.z
+        << " error " << d20::gapToTruth(x20, truth) << std::endl;
+}
+
+// 第五题：目标函数在解处最小，六个邻点都更大；μ 为 0 时目标退化成残差平方。
+TEST(Day20Tikhonov, ObjectiveIsMinimizedAtSolution) {
+    Matrix3 a = d20::noisyMatrix();
+    Vector3 b = d20::noisyRightHand();
+    double mu = 0.1;
+    int sq = 0, rounds = 0;
+    Vector3 x = Matrix3::solveByTikhonov(a, b, mu, sq, rounds);
+    double base = Matrix3::regularizedObjective(a, x, b, mu);
+    for (int axis = 0; axis < 3; ++axis) {
+        for (int s = -1; s <= 1; s += 2) {
+            Vector3 xp = x;
+            if (axis == 0) xp.x = xp.x + 0.01 * s;
+            if (axis == 1) xp.y = xp.y + 0.01 * s;
+            if (axis == 2) xp.z = xp.z + 0.01 * s;
+            EXPECT_GT(Matrix3::regularizedObjective(a, xp, b, mu), base);
+        }
+    }
+    //EXPECT_LT(Matrix3::regularizedObjective(a, x, b, 0.0), 1e-24);
+    // 验「μ 为 0 时目标退化成残差平方」要另取 μ 为 0 求出的解，不能拿 μ 为 0.1 的 x，
+    // 后者的残差平方是 3.11928e-6（残差 1.766e-3 的平方），不是接近 0 的数。
+    int sq0 = 0, rounds0 = 0;
+    Vector3 x0 = Matrix3::solveByTikhonov(a, b, 0.0, sq0, rounds0);
+    EXPECT_LT(Matrix3::regularizedObjective(a, x0, b, 0.0), 1e-24);
+    std::cout << "D20 objective: " << base << std::endl;
+}
+
+// 第六题：今天的主戏，约束从小扫到大，误差先降后升，谷底在 0.1 附近。
+TEST(Day20Tikhonov, ErrorDipsThenRises) {
+    Matrix3 a = d20::noisyMatrix();
+    Vector3 b = d20::noisyRightHand();
+    Vector3 truth = d20::trueSolution();
+    double mus[10] = { 0.0 };
+    d20::muGrid(mus);
+    double errs[10] = { 0.0 };
+    std::cout << std::scientific << std::setprecision(3);
+    std::cout << "D20 mu       error     residual   condition" << std::endl;
+    for (int k = 0; k < 10; ++k) {
+        int sq = 0, rounds = 0;
+        Vector3 x = Matrix3::solveByTikhonov(a, b, mus[k], sq, rounds);
+        errs[k] = d20::gapToTruth(x, truth);
+        double sigma[3] = { 0.0, 0.0, 0.0 };
+        d20::handStretch(sigma);
+        double c = Matrix3::regularizedConditionNumber(sigma, mus[k]);
+        std::cout << mus[k] << "   " << errs[k] << "   "
+            << Matrix3::residualNorm(a, x, b) << "   " << c << std::endl;
+    }
+    for (int k = 0; k < 5; ++k) EXPECT_GT(errs[k], errs[k + 1]);
+    for (int k = 5; k < 9; ++k) EXPECT_LT(errs[k], errs[k + 1]);
+    EXPECT_LT(errs[5], 1e-3);
+    EXPECT_NEAR(errs[5], 1.897e-4, 1e-5);
+    // 同题里再摆一次第 19 天的硬截断作对照：噪声只在第三根上，硬切反而更准。
+    int kept = 0, sq19 = 0, rounds19 = 0;
+    Vector3 hard = Matrix3::solveByPseudoInverse(a, b, 0.01, kept, sq19, rounds19);
+    EXPECT_EQ(kept, 2);
+    EXPECT_LT(d20::gapToTruth(hard, truth), 1e-12);
+    std::cout << "D20 hard cutoff error " << d20::gapToTruth(hard, truth) << std::endl;
 }

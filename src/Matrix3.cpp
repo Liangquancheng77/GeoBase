@@ -1489,3 +1489,70 @@ double Matrix3::pseudoInversePenroseResidual(const Matrix3& a, const Matrix3& pi
     }
     return worst;
 }
+
+
+
+
+// 把三个拉伸倍数换成滤波因子：f 等于 σ 除以 σ 平方加 μ 平方。
+// μ 等于 0 时 f 就是 1 除以 σ，退回第 19 天的伪逆倒数；μ 越大，小的 σ 先被压下去。
+// σ 为 0 或分母为 0 时直接放 0，不做除法，跟第 18、19 天算不动就清零同一条规矩。
+void Matrix3::regularizedFactors(const double sigma[3], double mu, double factor[3]) {
+    double m2 = mu * mu;
+    for (int k = 0; k < 3; ++k) {
+        double den = sigma[k] * sigma[k] + m2;
+        factor[k] = (sigma[k] > 0.0 && den > 0.0) ? sigma[k] / den : 0.0;
+    }
+}
+
+// 收缩因子 g 等于 σ 平方除以 σ 平方加 μ 平方：真解在第 k 根上被保留的比例。
+// μ 等于 0 时三根都是 1，一根不压；μ 很大时三根都趋向 0，解被压向零向量。
+void Matrix3::shrinkFactors(const double sigma[3], double mu, double gain[3]) {
+    double m2 = mu * mu;
+    for (int k = 0; k < 3; ++k) {
+        double s2 = sigma[k] * sigma[k];
+        double den = s2 + m2;
+        gain[k] = (den > 0.0) ? s2 / den : 0.0;
+    }
+}
+
+// 有效条件数：三根已按第 18 天排好序，取最大的 σ 平方加 μ 平方除以最小的。
+// μ 等于 0 时就是 σ₁ 平方除以 σ₃ 平方，正好是第 15 天说的「难算程度被平方」。
+// μ 增大时分子分母加同一个数，倍数单调降向 1，这把「换稳定」变成能读出来的数。
+double Matrix3::regularizedConditionNumber(const double sigma[3], double mu) {
+    double m2 = mu * mu;
+    double den = sigma[2] * sigma[2] + m2;
+    if (den == 0.0) return 0.0;
+    return (sigma[0] * sigma[0] + m2) / den;
+}
+
+// 解方程 A 乘 x 约等于 b：复用第 18 天的只转一边拆法，把第 19 天的倒数换成滤波因子。
+// 第 k 根方向先量 b 在 U 的第 k 列上投影多少，乘上滤波因子，再加回 V 的第 k 列那一根。
+// 轮数用尽时全部清零交回，跟第 18、19 天同一条规矩；被压没的那些根整项跳过。
+Vector3 Matrix3::solveByTikhonov(const Matrix3& a, const Vector3& b, double mu,
+    int& sqrtCount, int& rounds) {
+    Matrix3 u = Matrix3(0.0);
+    Matrix3 v = Matrix3(0.0);
+    double sigma[3] = { 0.0, 0.0, 0.0 };
+    rounds = svdByGram(a, u, sigma, v, 1e-14, 50, sqrtCount);
+    Vector3 x = Vector3(0.0, 0.0, 0.0);
+    if (rounds < 0) return x;
+    double factor[3] = { 0.0, 0.0, 0.0 };
+    regularizedFactors(sigma, mu, factor);
+    for (int k = 0; k < 3; ++k) {
+        if (factor[k] == 0.0) continue;
+        Vector3 uk = Vector3(u.m[0][k], u.m[1][k], u.m[2][k]);
+        double proj = (uk.x * b.x + uk.y * b.y) + uk.z * b.z;
+        double scale = factor[k] * proj;
+        x = x + Vector3(v.m[0][k] * scale, v.m[1][k] * scale, v.m[2][k] * scale);
+    }
+    return x;
+}
+
+// 量目标函数：拟合那部分（残差平方）加上约束那部分（μ 平方乘解长度平方）。
+// 解就是让这个数最小的向量；μ 等于 0 时只剩残差平方，退回第 15 天的最小二乘。
+double Matrix3::regularizedObjective(const Matrix3& a, const Vector3& x, const Vector3& b, double mu) {
+    Vector3 r = (a * x) - b;
+    double fit = r.lengthSquared();
+    double penalty = x.lengthSquared();
+    return fit + (mu * mu) * penalty;
+}
