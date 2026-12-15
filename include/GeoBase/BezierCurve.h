@@ -40,6 +40,23 @@ public:
     // 按机器精度给一个建议步长：前向用 sqrt(eps)，中心用 eps 的三次方根。
     static double suggestedStep(bool central);
 
+
+
+    // 速度：曲线在参数 t 处的导数长度，也就是参数走一点点时曲线上实际走了多远。
+    static double speedAt(const BezierCurve& curve, double t, int& sqrtCount);
+
+    // 左端点矩形法估弧长：每段拿起点速度当整段速度，段数由调用方给。
+    static double arcLengthLeft(const BezierCurve& curve, int segments, int& sqrtCount);
+
+    // 梯形法估弧长：每段用两端速度的平均，相邻段共用端点只算一次。
+    static double arcLengthTrapezoid(const BezierCurve& curve, int segments, int& sqrtCount);
+
+    // 复合 Simpson 法估弧长：每段取起点、中点、终点按 1 比 4 比 1 加权。
+    static double arcLengthSimpson(const BezierCurve& curve, int segments, int& sqrtCount);
+
+    // 误差降几倍：粗一档误差除以细一档误差，细档为 0 时返回 0 躲开除零。
+    static double errorRatio(double coarse, double fine);
+
 private:
 
 	std::vector<Point3> m_controlPoints;

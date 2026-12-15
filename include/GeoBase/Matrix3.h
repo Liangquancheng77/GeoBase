@@ -246,6 +246,26 @@ public:
     // 量目标函数：残差平方加上 μ 平方乘解长度平方，解就是让这个数最小的向量。
     static double regularizedObjective(const Matrix3& a, const Vector3& x, const Vector3& b, double mu);
 
+
+
+    // 量二次目标函数 φ(x) = ½ xᵀAx − bᵀx；对称正定时它的最低点正好是方程组的解。
+    static double quadraticObjective(const Matrix3& a, const Vector3& x, const Vector3& b);
+
+    // 量 A-共轭：pᵀAq，先算 A 乘 q 再和 p 点乘；跟普通点乘 p·q 不是一回事。
+    static double conjugateProduct(const Matrix3& a, const Vector3& p, const Vector3& q);
+
+    // 共轭梯度解方程：只接对称正定矩阵，交回轮数与乘除笔数，前提不满足时返回负 1。
+    static int solveByConjugateGradient(const Matrix3& a, const Vector3& b, const Vector3& guess, Vector3& x, double tol, int maxRounds, long long& ops);
+
+    // 最速下降解方程：每轮只沿当前残差走，不记上一轮方向；乘除口径与上一条完全一样。
+    static int solveBySteepestDescent(const Matrix3& a, const Vector3& b, const Vector3& guess, Vector3& x, double tol, int maxRounds, long long& ops);
+
+    // 直接拆矩阵解一次的乘除笔数：按 n 阶 Cholesky 分解加前代回代的公式数出来，不是实测。
+    static long long directSolveOps(int n);
+
+    // 共轭梯度走 rounds 轮的乘除笔数：按每轮同一套公式数出来，rounds 由调用方给定。
+    static long long cgSolveOps(int n, int rounds);
+
 };
 
 //欧拉角

@@ -110,7 +110,8 @@ Vector3 BezierCurve::derivative(double t) const {
 	const int n = static_cast<int>(m_controlPoints.size()) - 1;
 	if (n < 1) return Vector3(0, 0, 0);
 
-	// 原来写成 dp(n)：会先填进 n 个零点// 现在只预留空间，不填任何元素
+	// 原来写成 dp(n)：会先填进 n 个零点
+	// 现在只预留空间，不填任何元素
 	std::vector<Point3> dp;
 	dp.reserve(n);
 
@@ -143,4 +144,58 @@ Vector3 BezierCurve::tangentCentral(const BezierCurve& curve, double t, double h
 double BezierCurve::suggestedStep(bool central) {
 	double eps = std::numeric_limits<double>::epsilon();
 	return central ? std::pow(eps, 1.0 / 3.0) : std::sqrt(eps);
+}
+
+
+
+// 速度：先取导数向量，再量它的长度，开方按第 10 天口径单独计数。
+double BezierCurve::speedAt(const BezierCurve& curve, double t, int& sqrtCount) {
+	Vector3 d = curve.derivative(t);
+	double s = (d.x * d.x + d.y * d.y) + d.z * d.z;
+	++sqrtCount;
+	return std::sqrt(s);
+}
+
+// 左端点矩形法：n 段各取起点速度，段长乘这些速度之和；段数不合格直接给 0。
+double BezierCurve::arcLengthLeft(const BezierCurve& curve, int segments, int& sqrtCount) {
+	if (segments < 1) return 0.0;
+	double h = 1.0 / segments;
+	double sum = 0.0;
+	for (int k = 0; k < segments; ++k) {
+		sum = sum + speedAt(curve, k * h, sqrtCount);
+	}
+	return h * sum;
+}
+
+// 梯形法：两端速度各算半个，中间端点只算一次，段长乘加权和。
+double BezierCurve::arcLengthTrapezoid(const BezierCurve& curve, int segments, int& sqrtCount) {
+	if (segments < 1) return 0.0;
+	double h = 1.0 / segments;
+	double sum = 0.5 * speedAt(curve, 0.0, sqrtCount);
+	for (int k = 1; k < segments; ++k) {
+		sum = sum + speedAt(curve, k * h, sqrtCount);
+	}
+	sum = sum + 0.5 * speedAt(curve, 1.0, sqrtCount);
+	return h * sum;
+}
+
+// 复合 Simpson：每段用起点、中点、终点按 1 比 4 比 1 加权，相邻段共用端点。
+double BezierCurve::arcLengthSimpson(const BezierCurve& curve, int segments, int& sqrtCount) {
+	if (segments < 1) return 0.0;
+	double h = 1.0 / segments;
+	double sum = 0.0;
+	double f0 = speedAt(curve, 0.0, sqrtCount);
+	for (int k = 0; k < segments; ++k) {
+		double fm = speedAt(curve, (k + 0.5) * h, sqrtCount);
+		double f1 = speedAt(curve, (k + 1) * h, sqrtCount);
+		sum = sum + (f0 + 4.0 * fm + f1);
+		f0 = f1;
+	}
+	return (h / 6.0) * sum;
+}
+
+// 误差降几倍：细档误差为 0 时返回 0，跟上几天算不动就清零是同一条规矩。
+double BezierCurve::errorRatio(double coarse, double fine) {
+	if (fine == 0.0) return 0.0;
+	return coarse / fine;
 }

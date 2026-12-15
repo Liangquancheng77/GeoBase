@@ -1556,3 +1556,119 @@ double Matrix3::regularizedObjective(const Matrix3& a, const Vector3& x, const V
     double penalty = x.lengthSquared();
     return fit + (mu * mu) * penalty;
 }
+
+
+
+
+
+// 量二次目标函数：φ(x) 等于二分之一乘 x 点乘 A 乘 x，再减掉 b 点乘 x。
+// 对称正定时这个碗只有一个最低点，求最低点和解 A 乘 x 等于 b 是同一件事。
+double Matrix3::quadraticObjective(const Matrix3& a, const Vector3& x, const Vector3& b) {
+    Vector3 ax = a * x;
+    return 0.5 * x.dot(ax) - b.dot(x);
+}
+
+// 量 A-共轭：先算 A 乘 q，再和 p 点乘。普通垂直是 p 点乘 q，两者只在 A 是单位阵时才一样。
+double Matrix3::conjugateProduct(const Matrix3& a, const Vector3& p, const Vector3& q) {
+    Vector3 aq = a * q;
+    return p.dot(aq);
+}
+
+// 直接拆一次的乘除笔数：Cholesky 分解加前代回代，按 n 阶逐笔公式数出来。
+// 只是成本模型，不是在本机拿 n 阶大矩阵实跑；n 等于 3 时给 19 笔，与第 10 天实测口径一致。
+long long Matrix3::directSolveOps(int n) {
+    long long total = 0;
+    for (int j = 0; j < n; ++j) {
+        total += j;
+        for (int i = j + 1; i < n; ++i) total += j + 1;
+    }
+    total += (long long)n * (n + 1);
+    return total;
+}
+
+// 共轭梯度走 rounds 轮的乘除笔数：起始 n 平方加 n 笔，每轮 n 平方加 3n 加 1 笔，轮间 2n 加 1 笔。
+// rounds 由调用方给定，不是算出来的；这个公式和下面 CG 实现里的 12、19、7 是同一套。
+long long Matrix3::cgSolveOps(int n, int rounds) {
+    if (rounds <= 0) return 0;
+    long long baseOps = (long long)n * n + n;
+    long long perRound = (long long)n * n + 3 * n + 1;
+    long long between = 2 * n + 1;
+    return baseOps + rounds * perRound + (rounds - 1) * between;
+}
+
+// 共轭梯度：先挡住不够格的矩阵，再每轮沿一根 A-共轭的新方向走。
+// r 是残差，p 是这一轮要沿的方向，alpha 是这一轮走多远，beta 是把上一轮方向掺进来多少。
+// 前提不满足、分母为 0 或轮数用尽，都交回负 1 和清零的解，不把半截答案冒充结果。
+int Matrix3::solveByConjugateGradient(const Matrix3& a, const Vector3& b, const Vector3& guess, Vector3& x, double tol, int maxRounds, long long& ops) {
+    x = Vector3(0.0, 0.0, 0.0);
+    ops = 0;
+    // 复用第 10 天现成的两个判定，不另写一套：不对称或不正定就不接。
+    if (!isSymmetric(a, 1e-12)) return -1;
+    if (!isPositiveDefiniteByMinors(a)) return -1;
+    Vector3 cur = guess;
+    Vector3 r = b - a * cur;
+    // 起始一步：A 乘 x 九笔，r 点乘 r 三笔，合计 12 笔。
+    ops = 12;
+    double e = std::fabs(r.x);
+    if (std::fabs(r.y) > e) e = std::fabs(r.y);
+    if (std::fabs(r.z) > e) e = std::fabs(r.z);
+    if (e < tol) { x = cur; return 0; }
+    double rr = r.dot(r);
+    Vector3 p = r;
+    for (int k = 1; k <= maxRounds; ++k) {
+        Vector3 ap = a * p;
+        double den = p.dot(ap);
+        // 对称正定保证 p 点乘 Ap 大于 0；真碰到 0 也按「算不动就清零」处理。
+        if (den == 0.0) return -1;
+        double alpha = rr / den;
+        cur = cur + p * alpha;
+        r = r + ap * (-alpha);
+        // 一轮核心：A 乘 p 九笔、p 点乘 Ap 三笔、alpha 一除、x 与 r 各三笔，共 19 笔。
+        ops += 19;
+        e = std::fabs(r.x);
+        if (std::fabs(r.y) > e) e = std::fabs(r.y);
+        if (std::fabs(r.z) > e) e = std::fabs(r.z);
+        if (e < tol) { x = cur; return k; }
+        double rn = r.dot(r);
+        double beta = rn / rr;
+        p = r + p * beta;
+        rr = rn;
+        // 没收敛才多这七笔：r 点乘 r 三笔、beta 一除、p 更新三笔。
+        ops += 7;
+    }
+    return -1;
+}
+
+// 最速下降：每轮只沿当前残差走，不记上一轮方向，所以同一根方向会反复走。
+// 乘除口径与共轭梯度完全一样：起始 12、每轮核心 19、没收敛再多 3 笔重算 r 点乘 r。
+int Matrix3::solveBySteepestDescent(const Matrix3& a, const Vector3& b, const Vector3& guess, Vector3& x, double tol, int maxRounds, long long& ops) {
+    x = Vector3(0.0, 0.0, 0.0);
+    ops = 0;
+    if (!isSymmetric(a, 1e-12)) return -1;
+    if (!isPositiveDefiniteByMinors(a)) return -1;
+    Vector3 cur = guess;
+    Vector3 r = b - a * cur;
+    ops = 12;
+    // 起点本来就是解时直接交回，别让全零残差在下面撞上分母为 0。
+    double e0 = std::fabs(r.x);
+    if (std::fabs(r.y) > e0) e0 = std::fabs(r.y);
+    if (std::fabs(r.z) > e0) e0 = std::fabs(r.z);
+    if (e0 < tol) { x = cur; return 0; }
+    double rr = r.dot(r);
+    for (int k = 1; k <= maxRounds; ++k) {
+        Vector3 ar = a * r;
+        double den = r.dot(ar);
+        if (den == 0.0) return -1;
+        double alpha = rr / den;
+        cur = cur + r * alpha;
+        r = r + ar * (-alpha);
+        ops += 19;
+        double e = std::fabs(r.x);
+        if (std::fabs(r.y) > e) e = std::fabs(r.y);
+        if (std::fabs(r.z) > e) e = std::fabs(r.z);
+        if (e < tol) { x = cur; return k; }
+        rr = r.dot(r);
+        ops += 3;
+    }
+    return -1;
+}

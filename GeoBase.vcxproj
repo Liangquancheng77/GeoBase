@@ -170,6 +170,7 @@
     <ClCompile Include="tests\NumericRegressionW1.cpp" />
     <ClCompile Include="tests\NumericRegressionW2.cpp" />
     <ClCompile Include="tests\NumericRegressionW3.cpp" />
+    <ClCompile Include="tests\NumericRegressionW4.cpp" />
     <ClCompile Include="tests\OCCTMathTest.cpp" />
     <ClCompile Include="tests\TestAABB.cpp" />
     <ClCompile Include="tests\TestBezierCurve.cpp" />
