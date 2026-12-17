@@ -199,3 +199,113 @@ double BezierCurve::errorRatio(double coarse, double fine) {
 	if (fine == 0.0) return 0.0;
 	return coarse / fine;
 }
+
+
+
+// 一段上的 Simpson：起点、中点、终点按 1 比 4 比 1 加权，段长除以 6。
+double BezierCurve::simpsonOnInterval(const BezierCurve& curve, double a, double b, int& sqrtCount) {
+	double m = 0.5 * (a + b);
+	double h = b - a;
+	double f0 = speedAt(curve, a, sqrtCount);
+	double fm = speedAt(curve, m, sqrtCount);
+	double f1 = speedAt(curve, b, sqrtCount);
+	return (h / 6.0) * ((f0 + 4.0 * fm) + f1);
+}
+
+// 弧长函数：把参数域缩到从 0 到 t，再跑 segments 段复合 Simpson。
+double BezierCurve::arcLengthTo(const BezierCurve& curve, double t, int segments, int& sqrtCount) {
+	if (segments < 1 || t <= 0.0) return 0.0;
+	double h = t / segments;
+	double sum = 0.0;
+	double f0 = speedAt(curve, 0.0, sqrtCount);
+	for (int k = 0; k < segments; ++k) {
+		double fm = speedAt(curve, (k + 0.5) * h, sqrtCount);
+		double f1 = speedAt(curve, (k + 1) * h, sqrtCount);
+		sum = sum + ((f0 + 4.0 * fm) + f1);
+		f0 = f1;
+	}
+	return (h / 6.0) * sum;
+}
+
+// 自适应细分：误差估计够了就收下并做一次补偿，不够就对半各自再来；首次调用 depth 传 0。
+double BezierCurve::adaptiveArcLength(const BezierCurve& curve, double a, double b, double tol,
+	int maxDepth, int depth, int& splits, int& sqrtCount, int& deepest) {
+	double whole = simpsonOnInterval(curve, a, b, sqrtCount);
+	double m = 0.5 * (a + b);
+	double left = simpsonOnInterval(curve, a, m, sqrtCount);
+	double right = simpsonOnInterval(curve, m, b, sqrtCount);
+	double fine = left + right;
+	double diff = fine - whole;
+	if (depth > deepest) deepest = depth;
+	if (depth >= maxDepth || std::fabs(diff) <= 15.0 * tol) {
+		return fine + diff / 15.0;
+	}
+	++splits;
+	double half = 0.5 * tol;
+	double s = adaptiveArcLength(curve, a, m, half, maxDepth, depth + 1, splits, sqrtCount, deepest);
+	s = s + adaptiveArcLength(curve, m, b, half, maxDepth, depth + 1, splits, sqrtCount, deepest);
+	return s;
+}
+
+// 曲率：造一条低一阶的差控制点曲线，用它的一阶导与二阶导做叉积，长度除以速度三次方。
+double BezierCurve::curvatureAt(const BezierCurve& curve, double t, int& sqrtCount) {
+	const std::vector<Point3>& p = curve.controlPoints();
+	int n = static_cast<int>(p.size()) - 1;
+	std::vector<Point3> dp;
+	dp.reserve(n);
+	for (int i = 0; i < n; ++i) {
+		dp.push_back((p[i + 1] - p[i]) * static_cast<double>(n));
+	}
+	BezierCurve first = BezierCurve(dp);
+	Vector3 d1 = first.evaluate(t);
+	Vector3 d2 = first.derivative(t);
+	Vector3 c = d1.cross(d2);
+	double num = c.length();
+	++sqrtCount;
+	double v = d1.length();
+	++sqrtCount;
+	if (v == 0.0) return 0.0;
+	return num / (v * v * v);
+}
+
+// 二分反查：弧长随参数单调增加，中点试一次就能砍掉一半区间。
+double BezierCurve::parameterByBisect(const BezierCurve& curve, double target, int segments,
+	double tol, int maxRounds, int& rounds, int& sqrtCount) {
+	if (segments < 1 || target <= 0.0) return 0.0;
+	double lo = 0.0;
+	double hi = 1.0;
+	double t = 0.5;
+	rounds = 0;
+	for (int k = 1; k <= maxRounds; ++k) {
+		t = 0.5 * (lo + hi);
+		double s = arcLengthTo(curve, t, segments, sqrtCount);
+		rounds = k;
+		if (std::fabs(s - target) < tol) return t;
+		if (s < target) lo = t;
+		else hi = t;
+	}
+	return t;
+}
+
+// 牛顿反查：弧长函数的斜率就是速度，从当前差除以速度得出该往回挪多少。
+double BezierCurve::parameterByNewton(const BezierCurve& curve, double target, int segments,
+	double tol, int maxRounds, int& rounds, int& sqrtCount) {
+	if (segments < 1 || target <= 0.0) return 0.0;
+	double total = arcLengthTo(curve, 1.0, segments, sqrtCount);
+	if (total == 0.0) return 0.0;
+	double t = target / total;
+	if (t > 1.0) t = 1.0;
+	rounds = 0;
+	for (int k = 1; k <= maxRounds; ++k) {
+		double s = arcLengthTo(curve, t, segments, sqrtCount);
+		double f = speedAt(curve, t, sqrtCount);
+		rounds = k;
+		double diff = s - target;
+		if (std::fabs(diff) < tol) return t;
+		if (f == 0.0) return t;
+		t = t - diff / f;
+		if (t < 0.0) t = 0.0;
+		if (t > 1.0) t = 1.0;
+	}
+	return t;
+}
